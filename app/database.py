@@ -398,3 +398,84 @@ def get_stats() -> Dict[str, Any]:
         "families_pending": fam_pending,
         "last_sync": dict(last_sync) if last_sync else None,
     }
+
+
+def add_guest_to_family(family_id: int, name: str, mobile: str = "") -> Dict[str, Any]:
+    now = _now_iso()
+    clean_name = name.strip()
+    if not clean_name:
+        raise ValueError("Guest name is required")
+
+    with get_conn() as conn:
+        fam = conn.execute("SELECT * FROM families WHERE id = ?", (family_id,)).fetchone()
+        if not fam:
+            raise ValueError(f"Family {family_id} not found")
+
+        max_idx = conn.execute(
+            "SELECT COALESCE(MAX(member_index), 0) FROM guests WHERE family_id = ?",
+            (family_id,),
+        ).fetchone()[0]
+        cur = conn.execute(
+            """
+            INSERT INTO guests (family_id, member_index, name, is_placeholder, mobile, aadhaar_status)
+            VALUES (?, ?, ?, 0, ?, 'pending')
+            """,
+            (family_id, max_idx + 1, clean_name, mobile.strip()),
+        )
+        guest_id = cur.lastrowid
+
+        members = conn.execute("SELECT * FROM guests WHERE family_id = ?", (family_id,)).fetchall()
+        total_in_fam = len(members)
+        received_in_fam = sum(
+            1 for m in members if m["aadhaar_status"] in ("received", "sheet_only")
+        )
+        conn.execute(
+            "UPDATE families SET person_count = ?, updated_at = ? WHERE id = ?",
+            (total_in_fam, now, family_id),
+        )
+        return {
+            "guest_id": guest_id,
+            "guest_name": clean_name,
+            "family_id": family_id,
+            "family_name": fam["family_name"],
+            "sheet_row": fam["sheet_row"],
+            "new_person_count": total_in_fam,
+            "received_in_family": received_in_fam,
+            "total_in_family": total_in_fam,
+        }
+
+
+def remove_guest_from_family(guest_id: int) -> Dict[str, Any]:
+    now = _now_iso()
+    with get_conn() as conn:
+        guest = conn.execute("SELECT * FROM guests WHERE id = ?", (guest_id,)).fetchone()
+        if not guest:
+            raise ValueError(f"Guest {guest_id} not found")
+
+        fam_id = guest["family_id"]
+        file_id = guest["aadhaar_file_id"]
+        fam = conn.execute("SELECT * FROM families WHERE id = ?", (fam_id,)).fetchone()
+
+        conn.execute("DELETE FROM guests WHERE id = ?", (guest_id,))
+        if file_id:
+            conn.execute("DELETE FROM aadhaar_files WHERE id = ?", (file_id,))
+
+        members = conn.execute("SELECT * FROM guests WHERE family_id = ?", (fam_id,)).fetchall()
+        total_in_fam = len(members)
+        received_in_fam = sum(
+            1 for m in members if m["aadhaar_status"] in ("received", "sheet_only")
+        )
+        conn.execute(
+            "UPDATE families SET person_count = ?, updated_at = ? WHERE id = ?",
+            (total_in_fam, now, fam_id),
+        )
+        return {
+            "removed_guest_id": guest_id,
+            "removed_name": guest["name"],
+            "family_id": fam_id,
+            "family_name": fam["family_name"],
+            "sheet_row": fam["sheet_row"],
+            "new_person_count": total_in_fam,
+            "received_in_family": received_in_fam,
+            "total_in_family": total_in_fam,
+        }

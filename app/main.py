@@ -22,6 +22,7 @@ from app.config import (
     GOOGLE_SHEET_ID,
 )
 from app.database import (
+    add_guest_to_family,
     get_aadhaar_file_by_guest,
     get_all_families_with_guests,
     get_all_guests_flat,
@@ -30,6 +31,7 @@ from app.database import (
     get_stats,
     init_db,
     log_sync,
+    remove_guest_from_family,
     save_aadhaar_for_guest,
     upsert_sheet_data,
 )
@@ -79,6 +81,43 @@ class ConfirmUploadRequest(BaseModel):
     pending_file_id: int
     guest_id: int
     extracted: Optional[Dict[str, Any]] = None
+
+
+class AddGuestRequest(BaseModel):
+    name: str
+    mobile: str = ""
+
+
+@app.post("/api/families/{family_id}/guests")
+def api_add_guest(family_id: int, req: AddGuestRequest):
+    try:
+        res = add_guest_to_family(family_id, req.name, req.mobile)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    sheet_res = update_sheet_aadhaar_status(
+        res["sheet_row"],
+        res["received_in_family"],
+        res["total_in_family"],
+        person_count=res["new_person_count"],
+    )
+    return {"ok": True, "added": res, "sheet_sync": sheet_res, "stats": get_stats()}
+
+
+@app.delete("/api/guests/{guest_id}")
+def api_remove_guest(guest_id: int):
+    try:
+        res = remove_guest_from_family(guest_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+    sheet_res = update_sheet_aadhaar_status(
+        res["sheet_row"],
+        res["received_in_family"],
+        res["total_in_family"],
+        person_count=res["new_person_count"],
+    )
+    return {"ok": True, "removed": res, "sheet_sync": sheet_res, "stats": get_stats()}
 
 
 @app.get("/api/health")

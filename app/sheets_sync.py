@@ -195,9 +195,10 @@ def update_sheet_aadhaar_status(
     sheet_row: int,
     received_in_family: int,
     total_in_family: int,
+    person_count: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
-    Updates Column H ('Aadhar Recived') and Column J ('Remarks') in Google Sheets.
+    Updates Column H ('Aadhar Recived'), Column J ('Remarks'), and optionally Column D ('Person') in Google Sheets.
     """
     if not GOOGLE_SERVICE_ACCOUNT_JSON:
         return {
@@ -216,13 +217,21 @@ def update_sheet_aadhaar_status(
                     ws = w
                     break
 
-        status_val = "Yes" if received_in_family >= total_in_family else f"Partial ({received_in_family}/{total_in_family})"
-        ws.update_cell(sheet_row, 8, status_val)  # Col H = 8
-        ws.update_cell(
-            sheet_row,
-            10,
-            f"Aadhaar: {received_in_family}/{total_in_family} uploaded",
-        )  # Col J = 10
+        if total_in_family > 0 and received_in_family >= total_in_family:
+            status_val = "Yes"
+        elif received_in_family > 0:
+            status_val = f"Partial ({received_in_family}/{total_in_family})"
+        else:
+            status_val = "No"
+
+        updates = [
+            {"range": f"H{sheet_row}", "values": [[status_val]]},
+            {"range": f"J{sheet_row}", "values": [[f"Aadhaar: {received_in_family}/{total_in_family} uploaded"]]},
+        ]
+        if person_count is not None:
+            updates.append({"range": f"D{sheet_row}", "values": [[person_count]]})
+        ws.batch_update(updates)
+
         return {
             "synced_to_sheet": True,
             "mode": "read_write",

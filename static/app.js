@@ -147,11 +147,19 @@ function renderFamilies() {
                           ? `<a href="${waUrl}" target="_blank" rel="noopener" class="btn btn-whatsapp btn-sm">WhatsApp</a>`
                           : ""
                       }
+                      <button class="btn btn-ghost btn-sm" style="color:#b91c1c" title="Remove member" onclick="removeMember(${m.id}, '${escapeHtml(m.name).replace(/'/g, "\\'")}')">✕</button>
                     </div>
                   </div>
                 `;
               })
               .join("")}
+            <div class="member-row" style="background:var(--bg);border:1px dashed var(--border);margin-top:4px">
+              <div style="display:flex;gap:8px;flex:1;flex-wrap:wrap">
+                <input type="text" id="addName_${f.id}" class="search-input" style="padding:7px 10px;font-size:0.82rem;flex:2;min-width:160px" placeholder="Add extra member name..." />
+                <input type="text" id="addMob_${f.id}" class="search-input" style="padding:7px 10px;font-size:0.82rem;flex:1;min-width:130px" placeholder="Mobile (optional)" />
+              </div>
+              <button class="btn btn-secondary btn-sm" onclick="addMemberToFamily(${f.id})">+ Add Member</button>
+            </div>
           </div>`
         : "";
 
@@ -183,6 +191,47 @@ window.toggleFamily = function (famId) {
     state.expandedFamilies.add(famId);
   }
   renderFamilies();
+};
+
+window.addMemberToFamily = async function (famId) {
+  const nameEl = $(`addName_${famId}`);
+  const mobEl = $(`addMob_${famId}`);
+  const name = (nameEl?.value || "").trim();
+  const mobile = (mobEl?.value || "").trim();
+  if (!name) {
+    showToast("Please enter member name.", "err");
+    nameEl?.focus();
+    return;
+  }
+  try {
+    const res = await fetch(`/api/families/${famId}/guests`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, mobile }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed to add member");
+    showToast(`Added ${name} & updated Google Sheet!`, "ok");
+    state.expandedFamilies.add(famId);
+    await loadDashboard();
+  } catch (err) {
+    showToast(err.message, "err");
+  }
+};
+
+window.removeMember = async function (guestId, guestName) {
+  if (!confirm(`Remove "${guestName}" from this family? This will also update the Google Sheet count.`)) {
+    return;
+  }
+  try {
+    const res = await fetch(`/api/guests/${guestId}`, { method: "DELETE" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed to remove member");
+    showToast(`Removed ${guestName} & updated Google Sheet.`, "ok");
+    await loadDashboard();
+  } catch (err) {
+    showToast(err.message, "err");
+  }
 };
 
 window.triggerDirectUpload = function (guestId) {
