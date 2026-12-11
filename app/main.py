@@ -470,15 +470,17 @@ def _build_report_rows(kind: str):
     guests = get_all_guests_flat()
     if kind == "received":
         filtered = [g for g in guests if g["aadhaar_status"] in ("received", "sheet_only")]
-    else:
+    elif kind == "pending":
         filtered = [g for g in guests if g["aadhaar_status"] == "pending"]
+    else:
+        filtered = guests
     return filtered
 
 
 @app.get("/api/reports/{kind}")
 def get_report(kind: str, format: str = Query("json")):
-    if kind not in ("received", "pending"):
-        raise HTTPException(status_code=400, detail="Report kind must be 'received' or 'pending'")
+    if kind not in ("received", "pending", "all"):
+        raise HTTPException(status_code=400, detail="Report kind must be 'received', 'pending', or 'all'")
 
     items = _build_report_rows(kind)
 

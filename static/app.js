@@ -512,15 +512,31 @@ async function confirmPendingUpload(pendingFileId, guestId, extracted, itemEl, f
   }
 }
 
-// Reports Modal
+// Reports Modal & Print
+let cachedTrainItems = [];
+
 async function openReport(kind) {
   const modal = $("reportModal");
-  $("modalTitle").textContent =
-    kind === "received"
-      ? "✅ Aadhaar Received Report (આવી ગયા છે)"
-      : "⏳ Aadhaar Pending Report (બાકી છે)";
+  $("trainFilterSelect").classList.add("hidden");
+  const titles = {
+    received: "✅ Registered Guests — Aadhaar Received (આવી ગયા છે)",
+    pending: "⏳ Aadhaar Pending Report (બાકી છે)",
+    all: "📋 Full Master Guest List (All Guests)",
+  };
+  $("modalTitle").textContent = titles[kind] || "Report";
   $("modalSubtitle").textContent = "Loading...";
   $("modalCsvBtn").href = `/api/reports/${kind}?format=csv`;
+  $("modalTableHead").innerHTML = `
+    <tr>
+      <th>#</th>
+      <th>Guest Name</th>
+      <th>Family</th>
+      <th>Mobile</th>
+      <th>Travel</th>
+      <th>Status</th>
+      <th class="no-print">Action</th>
+    </tr>
+  `;
   $("modalTableBody").innerHTML = `<tr><td colspan="7" style="text-align:center;padding:24px">Loading report...</td></tr>`;
   modal.classList.remove("hidden");
 
@@ -528,7 +544,7 @@ async function openReport(kind) {
     const res = await fetch(`/api/reports/${kind}`);
     const data = await res.json();
     const items = data.items || [];
-    $("modalSubtitle").textContent = `Total ${data.count} guest(s) in this report`;
+    $("modalSubtitle").textContent = `Total ${data.count} guest(s) • Printed on ${new Date().toLocaleDateString()}`;
 
     if (!items.length) {
       $("modalTableBody").innerHTML = `<tr><td colspan="7" style="text-align:center;padding:24px">No guests in this category!</td></tr>`;
@@ -538,16 +554,17 @@ async function openReport(kind) {
     $("modalTableBody").innerHTML = items
       .map((g, idx) => {
         const mob = g.mobile || (g.family_mobiles && g.family_mobiles[0]) || "";
-        const waUrl = kind === "pending" ? formatWhatsAppUrl(mob, g.name, g.family_name) : null;
+        const waUrl = g.aadhaar_status === "pending" ? formatWhatsAppUrl(mob, g.name, g.family_name) : null;
+        const displayName = g.aadhaar_extracted_name || g.name;
         return `
           <tr>
             <td>${idx + 1}</td>
-            <td><strong>${escapeHtml(g.name)}</strong></td>
+            <td><strong>${escapeHtml(displayName)}</strong>${g.aadhaar_last4 ? `<div style="font-size:0.75rem;color:var(--muted)">Aadhaar: XXXX-${escapeHtml(g.aadhaar_last4)}</div>` : ""}</td>
             <td>#${escapeHtml(g.group_no || g.sheet_row)} ${escapeHtml(g.family_name)}</td>
             <td>${escapeHtml(mob || "—")}</td>
             <td>${escapeHtml(g.coming_by || "—")}</td>
             <td>${statusBadge(g)}</td>
-            <td>
+            <td class="no-print">
               ${
                 g.has_file
                   ? `<a href="/api/aadhaar/download/${g.id}" class="btn btn-primary btn-sm">⬇ Download</a>`
@@ -567,6 +584,8 @@ async function openReport(kind) {
 
 $("btnReceivedReport").addEventListener("click", () => openReport("received"));
 $("btnPendingReport").addEventListener("click", () => openReport("pending"));
+$("btnMasterReport").addEventListener("click", () => openReport("all"));
+$("modalPrintBtn").addEventListener("click", () => window.print());
 $("modalCloseBtn").addEventListener("click", () => $("reportModal").classList.add("hidden"));
 $("modalBackdrop").addEventListener("click", () => $("reportModal").classList.add("hidden"));
 
@@ -633,37 +652,77 @@ $("trainForm").addEventListener("submit", async (e) => {
   }
 });
 
+function renderTrainReportRows() {
+  const mode = $("trainFilterSelect").value;
+  const filtered = cachedTrainItems.filter((r) => {
+    const isAssigned = Boolean(r.train_number || r.train_name || r.coach_number || r.seat_number);
+    if (mode === "assigned") return isAssigned;
+    if (mode === "unassigned") return !isAssigned;
+    return true;
+  });
+  const assignedCount = cachedTrainItems.filter((r) => Boolean(r.train_number || r.train_name || r.coach_number || r.seat_number)).length;
+  $("modalSubtitle").textContent = `Showing ${filtered.length} passenger(s) (${assignedCount} assigned / ${cachedTrainItems.length} total Train guests)`;
+
+  if (!filtered.length) {
+    $("modalTableBody").innerHTML = `<tr><td colspan="9" style="text-align:center;padding:24px">No passengers match this filter.</td></tr>`;
+    return;
+  }
+
+  $("modalTableBody").innerHTML = filtered
+    .map((r, idx) => {
+      const trainLabel = r.train_number || r.train_name ? `${r.train_number} ${r.train_name}`.trim() : "—";
+      const dateTime = r.travel_date || r.departure_time ? `${r.travel_date} ${r.departure_time}`.trim() : "—";
+      const route = r.departure_station || r.arrival_station ? `${r.departure_station || "?"} → ${r.arrival_station || "?"}` : "—";
+      const seatInfo =
+        r.coach_number || r.seat_number || r.berth_type
+          ? `<strong>${escapeHtml(r.coach_number || "—")}</strong> / ${escapeHtml(r.seat_number || "—")} ${r.berth_type ? `(${escapeHtml(r.berth_type)})` : ""}`
+          : `<span class="badge badge-warn">Not Assigned</span>`;
+      return `
+        <tr>
+          <td>${idx + 1}</td>
+          <td><strong>${escapeHtml(r.guest_name)}</strong></td>
+          <td>#${escapeHtml(r.group_no)} ${escapeHtml(r.family_name)}</td>
+          <td>${escapeHtml(r.mobile || "—")}</td>
+          <td>${escapeHtml(trainLabel)}</td>
+          <td>${escapeHtml(dateTime)}</td>
+          <td>${escapeHtml(route)}</td>
+          <td>${seatInfo}</td>
+          <td>${escapeHtml(r.pnr || "—")}</td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+$("trainFilterSelect").addEventListener("change", renderTrainReportRows);
+
 $("btnTrainReport").addEventListener("click", async () => {
   const modal = $("reportModal");
-  $("modalTitle").textContent = "🚆 Train Ticket Chart (Coming By: Train)";
+  $("modalTitle").textContent = "🚆 Train Assigned Chart (Passenger • Train • Coach • Seat)";
   $("modalSubtitle").textContent = "Loading...";
   $("modalCsvBtn").href = "/api/reports/train?format=csv";
-  $("modalTableBody").innerHTML = `<tr><td colspan="7" style="text-align:center;padding:24px">Loading train chart...</td></tr>`;
+  $("trainFilterSelect").classList.remove("hidden");
+  $("trainFilterSelect").value = "all";
+  $("modalTableHead").innerHTML = `
+    <tr>
+      <th>#</th>
+      <th>Passenger Name</th>
+      <th>Family</th>
+      <th>Mobile</th>
+      <th>Train No &amp; Name</th>
+      <th>Date &amp; Time</th>
+      <th>From → To</th>
+      <th>Coach / Seat / Berth</th>
+      <th>PNR</th>
+    </tr>
+  `;
+  $("modalTableBody").innerHTML = `<tr><td colspan="9" style="text-align:center;padding:24px">Loading train chart...</td></tr>`;
   modal.classList.remove("hidden");
   try {
     const res = await fetch("/api/reports/train");
     const data = await res.json();
-    const items = data.items || [];
-    $("modalSubtitle").textContent = `Total ${data.count} Train passenger(s) from families marked 'Train' in Google Sheet`;
-    if (!items.length) {
-      $("modalTableBody").innerHTML = `<tr><td colspan="7" style="text-align:center;padding:24px">No families marked as Train in Google Sheet yet.</td></tr>`;
-      return;
-    }
-    $("modalTableBody").innerHTML = items
-      .map(
-        (r, idx) => `
-          <tr>
-            <td>${idx + 1}</td>
-            <td><strong>${escapeHtml(r.guest_name)}</strong></td>
-            <td>#${escapeHtml(r.group_no)} ${escapeHtml(r.family_name)}</td>
-            <td>${escapeHtml(r.mobile || "—")}</td>
-            <td>${escapeHtml(r.train_number ? `${r.train_number} ${r.train_name}` : "Not assigned")}</td>
-            <td>${escapeHtml(r.coach_number ? `${r.coach_number} / ${r.seat_number || "—"} (${r.berth_type || "—"})` : "Pending")}</td>
-            <td>${escapeHtml(r.travel_date ? `${r.travel_date} ${r.departure_time || ""}` : "—")}</td>
-          </tr>
-        `
-      )
-      .join("");
+    cachedTrainItems = data.items || [];
+    renderTrainReportRows();
   } catch (err) {
     showToast("Failed to load train chart: " + err.message, "err");
   }

@@ -694,6 +694,10 @@ body {
 .toast.ok { background: var(--success); }
 .toast.err { background: #b91c1c; }
 
+.print-only-brand {
+  display: none;
+}
+
 @media (max-width: 900px) {
   .kpi-grid { grid-template-columns: repeat(2, 1fr); }
   .hero-grid { grid-template-columns: 1fr; }
@@ -702,4 +706,23 @@ body {
 
 @media (max-width: 520px) {
   .kpi-grid { grid-template-columns: 1fr; }
+}
+
+@media print {
+  body { background: #fff !important; color: #000 !important; }
+  .app-shell, .toast-container, .no-print, .modal-backdrop { display: none !important; }
+  .modal { position: static !important; padding: 0 !important; display: block !important; }
+  .modal-content {
+    max-width: 100% !important;
+    max-height: none !important;
+    box-shadow: none !important;
+    border: none !important;
+    overflow: visible !important;
+  }
+  .modal-header { background: #fff !important; border-bottom: 2px solid #000 !important; padding: 8px 0 !important; }
+  .modal-body { padding: 10px 0 !important; overflow: visible !important; }
+  .print-only-brand { display: block !important; font-size: 0.85rem; font-weight: 700; margin-bottom: 4px; }
+  .report-table th, .report-table td { border: 1px solid #ccc !important; padding: 6px 8px !important; font-size: 0.78rem !important; }
+  .report-table th { background: #f3f3f3 !important; color: #000 !important; }
+  .badge { border: 1px solid #999 !important; background: #fff !important; color: #000 !important; }
 }

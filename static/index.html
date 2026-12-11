@@ -119,18 +119,21 @@
     <!-- Report Buttons Bar -->
     <section class="reports-bar">
       <div class="reports-info">
-        <h3>📊 Aadhaar Status Reports</h3>
-        <p>View &amp; export separate lists for received vs. pending guests, or send 1-click WhatsApp reminders</p>
+        <h3>📊 Reports &amp; Print Center</h3>
+        <p>View, print (PDF/A4), or export CSV for Registered, Pending, Train Chart &amp; Master List</p>
       </div>
       <div class="reports-buttons">
         <button id="btnReceivedReport" class="btn btn-report-received">
-          ✅ Aadhaar Received Report <span id="badgeReceived" class="count-badge">0</span>
+          ✅ Registered (Aadhaar Done) <span id="badgeReceived" class="count-badge">0</span>
         </button>
         <button id="btnPendingReport" class="btn btn-report-pending">
-          ⏳ Aadhaar Pending Report <span id="badgePending" class="count-badge">0</span>
+          ⏳ Aadhaar Pending <span id="badgePending" class="count-badge">0</span>
         </button>
         <button id="btnTrainReport" class="btn btn-secondary">
-          🚆 Train Chart
+          🚆 Train Assigned Chart
+        </button>
+        <button id="btnMasterReport" class="btn btn-ghost">
+          📋 Full Master List
         </button>
       </div>
     </section>
@@ -158,10 +161,17 @@
     <div class="modal-content">
       <div class="modal-header">
         <div>
+          <div class="print-only-brand">🙏 Jay Swaminarayan &bull; Vrindavan Yatra (8th March 2027)</div>
           <h3 id="modalTitle">Report</h3>
           <p id="modalSubtitle" class="modal-sub"></p>
         </div>
-        <div class="modal-actions">
+        <div class="modal-actions no-print">
+          <select id="trainFilterSelect" class="search-input hidden" style="padding:7px 10px;font-size:0.82rem;width:auto">
+            <option value="all">All Train Guests</option>
+            <option value="assigned">Train Assigned Only</option>
+            <option value="unassigned">Train Not Assigned Yet</option>
+          </select>
+          <button id="modalPrintBtn" class="btn btn-primary">🖨 Print / PDF</button>
           <a id="modalCsvBtn" href="#" class="btn btn-secondary">⬇ Export CSV</a>
           <button id="modalCloseBtn" class="btn btn-ghost">&times; Close</button>
         </div>
@@ -169,7 +179,7 @@
       <div class="modal-body">
         <div class="table-wrap">
           <table class="report-table">
-            <thead>
+            <thead id="modalTableHead">
               <tr>
                 <th>#</th>
                 <th>Guest Name</th>
@@ -177,7 +187,7 @@
                 <th>Mobile</th>
                 <th>Travel</th>
                 <th>Status</th>
-                <th>Action</th>
+                <th class="no-print">Action</th>
               </tr>
             </thead>
             <tbody id="modalTableBody"></tbody>
