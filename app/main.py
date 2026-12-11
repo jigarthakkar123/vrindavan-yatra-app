@@ -39,6 +39,7 @@ from app.sheets_sync import (
     fetch_sheet_rows,
     is_write_enabled,
     parse_sheet_rows,
+    sync_verified_list_tab,
     update_sheet_aadhaar_status,
 )
 
@@ -88,6 +89,26 @@ class AddGuestRequest(BaseModel):
     mobile: str = ""
 
 
+def _sync_family_and_verified_tab(family_id: int, sheet_row: int, received: int, total: int, person_count: Optional[int] = None) -> Dict[str, Any]:
+    families = get_all_families_with_guests()
+    fam = next((f for f in families if f["id"] == family_id), None)
+    member_names = []
+    if fam:
+        for m in fam["members"]:
+            if m["aadhaar_status"] == "received":
+                member_names.append((m.get("aadhaar_extracted_name") or m["name"]).strip())
+    sheet_res = update_sheet_aadhaar_status(
+        sheet_row,
+        received,
+        total,
+        person_count=person_count,
+        member_names=member_names,
+    )
+    tab_res = sync_verified_list_tab(families)
+    sheet_res["verified_tab"] = tab_res
+    return sheet_res
+
+
 @app.post("/api/families/{family_id}/guests")
 def api_add_guest(family_id: int, req: AddGuestRequest):
     try:
@@ -95,7 +116,8 @@ def api_add_guest(family_id: int, req: AddGuestRequest):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    sheet_res = update_sheet_aadhaar_status(
+    sheet_res = _sync_family_and_verified_tab(
+        family_id,
         res["sheet_row"],
         res["received_in_family"],
         res["total_in_family"],
@@ -111,7 +133,8 @@ def api_remove_guest(guest_id: int):
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
-    sheet_res = update_sheet_aadhaar_status(
+    sheet_res = _sync_family_and_verified_tab(
+        res["family_id"],
         res["sheet_row"],
         res["received_in_family"],
         res["total_in_family"],
@@ -208,8 +231,11 @@ async def upload_aadhaar(
     # Case 1: Explicit guest_id provided
     if guest_id is not None:
         saved = save_aadhaar_for_guest(guest_id, filename, content_type, file_bytes, extracted)
-        sheet_res = update_sheet_aadhaar_status(
-            saved["sheet_row"], saved["received_in_family"], saved["total_in_family"]
+        sheet_res = _sync_family_and_verified_tab(
+            saved["family_id"],
+            saved["sheet_row"],
+            saved["received_in_family"],
+            saved["total_in_family"],
         )
         return {
             "saved": True,
@@ -229,8 +255,11 @@ async def upload_aadhaar(
         saved = save_aadhaar_for_guest(
             best["guest_id"], filename, content_type, file_bytes, extracted
         )
-        sheet_res = update_sheet_aadhaar_status(
-            saved["sheet_row"], saved["received_in_family"], saved["total_in_family"]
+        sheet_res = _sync_family_and_verified_tab(
+            saved["family_id"],
+            saved["sheet_row"],
+            saved["received_in_family"],
+            saved["total_in_family"],
         )
         return {
             "saved": True,
@@ -325,7 +354,9 @@ def confirm_aadhaar(req: ConfirmUploadRequest):
     received_in_fam = sum(
         1 for m in members if m["aadhaar_status"] in ("received", "sheet_only")
     )
-    sheet_res = update_sheet_aadhaar_status(fam["sheet_row"], received_in_fam, len(members))
+    sheet_res = _sync_family_and_verified_tab(
+        fam_id, fam["sheet_row"], received_in_fam, len(members)
+    )
 
     return {
         "saved": True,

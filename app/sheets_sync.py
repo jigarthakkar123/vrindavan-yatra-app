@@ -196,6 +196,7 @@ def update_sheet_aadhaar_status(
     received_in_family: int,
     total_in_family: int,
     person_count: Optional[int] = None,
+    member_names: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """
     Updates Column H ('Aadhar Recived'), Column J ('Remarks'), and optionally Column D ('Person') in Google Sheets.
@@ -224,9 +225,14 @@ def update_sheet_aadhaar_status(
         else:
             status_val = "No"
 
+        names_str = ""
+        if member_names:
+            names_str = " — " + ", ".join(member_names)
+        remarks_val = f"Aadhaar: {received_in_family}/{total_in_family}{names_str}"
+
         updates = [
             {"range": f"H{sheet_row}", "values": [[status_val]]},
-            {"range": f"J{sheet_row}", "values": [[f"Aadhaar: {received_in_family}/{total_in_family} uploaded"]]},
+            {"range": f"J{sheet_row}", "values": [[remarks_val]]},
         ]
         if person_count is not None:
             updates.append({"range": f"D{sheet_row}", "values": [[person_count]]})
@@ -244,3 +250,66 @@ def update_sheet_aadhaar_status(
             "mode": "error",
             "message": str(exc),
         }
+
+
+def sync_verified_list_tab(families: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    Creates/updates a second tab 'Aadhaar Verified List' in Google Sheets with all
+    uploaded Aadhaar passengers grouped by Family Name.
+    """
+    if not GOOGLE_SERVICE_ACCOUNT_JSON:
+        return {"synced_tab": False, "reason": "read_only"}
+
+    try:
+        client = _get_gspread_client()
+        sh = client.open_by_key(GOOGLE_SHEET_ID)
+        tab_title = "Aadhaar Verified List"
+        try:
+            ws = sh.worksheet(tab_title)
+        except gspread.WorksheetNotFound:
+            ws = sh.add_worksheet(title=tab_title, rows=300, cols=10)
+
+        rows_out = [
+            [
+                "Group No",
+                "Family Name",
+                "Member #",
+                "Name (As Per Aadhaar)",
+                "Aadhaar Last 4",
+                "DOB",
+                "Gender",
+                "Mobile",
+                "Coming By",
+                "Uploaded At",
+            ]
+        ]
+
+        for fam in families:
+            uploaded_members = [
+                m for m in fam.get("members", []) if m.get("aadhaar_status") == "received"
+            ]
+            if not uploaded_members:
+                continue
+            fam_mob = (fam.get("mobiles") or [""])[0]
+            for idx, m in enumerate(uploaded_members, start=1):
+                display_name = (m.get("aadhaar_extracted_name") or m.get("name") or "").strip()
+                rows_out.append(
+                    [
+                        fam.get("group_no") or str(fam.get("sheet_row", "")),
+                        fam.get("family_name", "") if idx == 1 else "↳ (same family)",
+                        str(idx),
+                        display_name,
+                        m.get("aadhaar_last4", ""),
+                        m.get("aadhaar_dob", ""),
+                        m.get("aadhaar_gender", ""),
+                        m.get("mobile") or fam_mob,
+                        fam.get("coming_by", ""),
+                        (m.get("uploaded_at") or "")[:19].replace("T", " "),
+                    ]
+                )
+
+        ws.clear()
+        ws.update(range_name="A1", values=rows_out)
+        return {"synced_tab": True, "rows_written": len(rows_out) - 1}
+    except Exception as exc:
+        return {"synced_tab": False, "error": str(exc)}

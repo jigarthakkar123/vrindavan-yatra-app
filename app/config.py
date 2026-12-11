@@ -15,7 +15,7 @@ GOOGLE_SHEET_ID = os.getenv(
 GOOGLE_SHEET_GID = os.getenv("GOOGLE_SHEET_GID", "0").strip()
 GOOGLE_SERVICE_ACCOUNT_JSON = os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash").strip()
 
 EVENT_TITLE = os.getenv("EVENT_TITLE", "Vrindavan Yatra — Bhani's Wedding")
 EVENT_DATE = os.getenv("EVENT_DATE", "8th March 2027")
