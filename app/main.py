@@ -23,16 +23,17 @@ from app.config import (
 )
 from app.database import (
     add_guest_to_family,
+    confirm_pending_file,
     get_aadhaar_file_by_guest,
     get_all_families_with_guests,
     get_all_guests_flat,
     get_all_uploaded_files,
-    get_conn,
     get_stats,
     init_db,
     log_sync,
     remove_guest_from_family,
     save_aadhaar_for_guest,
+    save_pending_file,
     upsert_sheet_data,
 )
 from app.sheets_sync import (
@@ -272,17 +273,7 @@ async def upload_aadhaar(
         }
 
     # Case 3: Needs human confirmation — store unlinked file temporarily in aadhaar_files
-    with get_conn() as conn:
-        from datetime import datetime, timezone
-
-        cur = conn.execute(
-            """
-            INSERT INTO aadhaar_files (original_filename, content_type, file_size, file_data, created_at)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (filename, content_type, len(file_bytes), file_bytes, datetime.now(timezone.utc).isoformat()),
-        )
-        pending_file_id = cur.lastrowid
+    pending_file_id = save_pending_file(filename, content_type, file_bytes)
 
     return {
         "saved": False,
@@ -296,76 +287,26 @@ async def upload_aadhaar(
 
 @app.post("/api/aadhaar/confirm")
 def confirm_aadhaar(req: ConfirmUploadRequest):
-    with get_conn() as conn:
-        f_row = conn.execute(
-            "SELECT * FROM aadhaar_files WHERE id = ?", (req.pending_file_id,)
-        ).fetchone()
-        if not f_row:
-            raise HTTPException(status_code=404, detail="Pending file not found")
-        guest = conn.execute("SELECT * FROM guests WHERE id = ?", (req.guest_id,)).fetchone()
-        if not guest:
-            raise HTTPException(status_code=404, detail="Guest not found")
+    try:
+        saved = confirm_pending_file(req.pending_file_id, req.guest_id, req.extracted)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
 
-        extracted = req.extracted or {}
-        extracted_name = (extracted.get("full_name") or "").strip()
-        new_name = guest["name"]
-        new_placeholder = guest["is_placeholder"]
-        if guest["is_placeholder"] and extracted_name:
-            new_name = extracted_name
-            new_placeholder = 0
-
-        from datetime import datetime, timezone
-
-        now = datetime.now(timezone.utc).isoformat()
-        conn.execute(
-            """
-            UPDATE guests
-            SET name = ?,
-                is_placeholder = ?,
-                aadhaar_status = 'received',
-                aadhaar_last4 = ?,
-                aadhaar_extracted_name = ?,
-                aadhaar_dob = ?,
-                aadhaar_gender = ?,
-                aadhaar_file_id = ?,
-                uploaded_at = ?
-            WHERE id = ?
-            """,
-            (
-                new_name,
-                new_placeholder,
-                (extracted.get("aadhaar_last4") or "")[:4],
-                extracted_name,
-                extracted.get("dob") or "",
-                extracted.get("gender") or "",
-                req.pending_file_id,
-                now,
-                req.guest_id,
-            ),
-        )
-        fam_id = guest["family_id"]
-        conn.execute(
-            "UPDATE families SET sheet_aadhar_received = 'Yes', updated_at = ? WHERE id = ?",
-            (now, fam_id),
-        )
-        fam = conn.execute("SELECT * FROM families WHERE id = ?", (fam_id,)).fetchone()
-        members = conn.execute("SELECT * FROM guests WHERE family_id = ?", (fam_id,)).fetchall()
-
-    received_in_fam = sum(
-        1 for m in members if m["aadhaar_status"] in ("received", "sheet_only")
-    )
     sheet_res = _sync_family_and_verified_tab(
-        fam_id, fam["sheet_row"], received_in_fam, len(members)
+        saved["family_id"],
+        saved["sheet_row"],
+        saved["received_in_family"],
+        saved["total_in_family"],
     )
 
     return {
         "saved": True,
         "saved_info": {
-            "guest_id": req.guest_id,
-            "guest_name": new_name,
-            "family_id": fam_id,
-            "family_name": fam["family_name"],
-            "sheet_row": fam["sheet_row"],
+            "guest_id": saved["guest_id"],
+            "guest_name": saved["guest_name"],
+            "family_id": saved["family_id"],
+            "family_name": saved["family_name"],
+            "sheet_row": saved["sheet_row"],
         },
         "sheet_sync": sheet_res,
         "stats": get_stats(),
