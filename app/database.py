@@ -77,6 +77,7 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_guests_name ON guests(name);
             """
         )
+        conn.execute("UPDATE guests SET aadhaar_status = 'pending' WHERE aadhaar_status = 'sheet_only'")
 
 
 def log_sync(action: str, status: str, details: str = "") -> None:
@@ -182,12 +183,11 @@ def upsert_sheet_data(parsed_families: List[Dict[str, Any]]) -> Dict[str, int]:
                         ),
                     )
                 else:
-                    status = "sheet_only" if sheet_yes else "pending"
                     conn.execute(
                         """
                         INSERT INTO guests (
                             family_id, member_index, name, is_placeholder, mobile, aadhaar_status
-                        ) VALUES (?, ?, ?, ?, ?, ?)
+                        ) VALUES (?, ?, ?, ?, ?, 'pending')
                         """,
                         (
                             family_id,
@@ -195,7 +195,6 @@ def upsert_sheet_data(parsed_families: List[Dict[str, Any]]) -> Dict[str, int]:
                             m_name,
                             1 if member["is_placeholder"] else 0,
                             member["mobile"],
-                            status,
                         ),
                     )
                 guest_count += 1
