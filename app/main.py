@@ -34,12 +34,14 @@ from app.database import (
     remove_guest_from_family,
     save_aadhaar_for_guest,
     save_pending_file,
+    save_train_ticket,
     upsert_sheet_data,
 )
 from app.sheets_sync import (
     fetch_sheet_rows,
     is_write_enabled,
     parse_sheet_rows,
+    sync_train_tickets_tab,
     sync_verified_list_tab,
     update_sheet_aadhaar_status,
 )
@@ -88,6 +90,114 @@ class ConfirmUploadRequest(BaseModel):
 class AddGuestRequest(BaseModel):
     name: str
     mobile: str = ""
+
+
+class TrainTicketRequest(BaseModel):
+    train_number: str = ""
+    train_name: str = ""
+    travel_date: str = ""
+    departure_time: str = ""
+    departure_station: str = ""
+    arrival_station: str = ""
+    coach_number: str = ""
+    seat_number: str = ""
+    berth_type: str = ""
+    pnr: str = ""
+    apply_common_to_family: bool = False
+
+
+@app.put("/api/guests/{guest_id}/train")
+def api_save_train(guest_id: int, req: TrainTicketRequest):
+    try:
+        res = save_train_ticket(
+            guest_id,
+            req.model_dump(exclude={"apply_common_to_family"}),
+            apply_common_to_family=req.apply_common_to_family,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    tab_res = sync_train_tickets_tab(get_all_families_with_guests())
+    return {"ok": True, "train_saved": res, "train_tab_sync": tab_res}
+
+
+@app.get("/api/reports/train")
+def get_train_report(format: str = Query("json")):
+    families = get_all_families_with_guests()
+    train_rows = []
+    for fam in families:
+        if "train" not in (fam.get("coming_by") or "").lower():
+            continue
+        for m in fam.get("members", []):
+            tt = m.get("train_ticket") or {}
+            train_rows.append(
+                {
+                    "group_no": fam.get("group_no") or str(fam.get("sheet_row", "")),
+                    "family_name": fam.get("family_name", ""),
+                    "guest_id": m["id"],
+                    "guest_name": m.get("aadhaar_extracted_name") or m["name"],
+                    "mobile": m.get("mobile") or ((fam.get("mobiles") or [""])[0]),
+                    "train_number": tt.get("train_number", ""),
+                    "train_name": tt.get("train_name", ""),
+                    "travel_date": tt.get("travel_date", ""),
+                    "departure_time": tt.get("departure_time", ""),
+                    "departure_station": tt.get("departure_station", ""),
+                    "arrival_station": tt.get("arrival_station", ""),
+                    "coach_number": tt.get("coach_number", ""),
+                    "seat_number": tt.get("seat_number", ""),
+                    "berth_type": tt.get("berth_type", ""),
+                    "pnr": tt.get("pnr", ""),
+                }
+            )
+
+    if format == "csv":
+        out = io.StringIO()
+        writer = csv.writer(out)
+        writer.writerow(
+            [
+                "Group No",
+                "Family Name",
+                "Passenger Name",
+                "Mobile",
+                "Train No",
+                "Train Name",
+                "Date",
+                "Time",
+                "Departure Station",
+                "Arrival Station",
+                "Coach",
+                "Seat No",
+                "Berth",
+                "PNR",
+            ]
+        )
+        for r in train_rows:
+            writer.writerow(
+                [
+                    r["group_no"],
+                    r["family_name"],
+                    r["guest_name"],
+                    r["mobile"],
+                    r["train_number"],
+                    r["train_name"],
+                    r["travel_date"],
+                    r["departure_time"],
+                    r["departure_station"],
+                    r["arrival_station"],
+                    r["coach_number"],
+                    r["seat_number"],
+                    r["berth_type"],
+                    r["pnr"],
+                ]
+            )
+        out.seek(0)
+        return Response(
+            content=out.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="vrindavan_train_chart.csv"'},
+        )
+
+    return {"count": len(train_rows), "items": train_rows}
 
 
 def _sync_family_and_verified_tab(family_id: int, sheet_row: int, received: int, total: int, person_count: Optional[int] = None) -> Dict[str, Any]:

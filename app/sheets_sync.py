@@ -313,3 +313,71 @@ def sync_verified_list_tab(families: List[Dict[str, Any]]) -> Dict[str, Any]:
         return {"synced_tab": True, "rows_written": len(rows_out) - 1}
     except Exception as exc:
         return {"synced_tab": False, "error": str(exc)}
+
+
+def sync_train_tickets_tab(families: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    Creates/updates a 'Train Ticket List' tab in Google Sheets with train assignments
+    for families marked as Coming By = Train.
+    """
+    if not GOOGLE_SERVICE_ACCOUNT_JSON:
+        return {"synced_tab": False, "reason": "read_only"}
+
+    try:
+        client = _get_gspread_client()
+        sh = client.open_by_key(GOOGLE_SHEET_ID)
+        tab_title = "Train Ticket List"
+        try:
+            ws = sh.worksheet(tab_title)
+        except gspread.WorksheetNotFound:
+            ws = sh.add_worksheet(title=tab_title, rows=300, cols=13)
+
+        rows_out = [
+            [
+                "Group No",
+                "Family Name",
+                "Passenger Name",
+                "Train No",
+                "Train Name",
+                "Date",
+                "Time",
+                "From Station",
+                "To Station",
+                "Coach",
+                "Seat No",
+                "Berth",
+                "PNR",
+            ]
+        ]
+
+        for fam in families:
+            if "train" not in (fam.get("coming_by") or "").lower():
+                continue
+            for idx, m in enumerate(fam.get("members", []), start=1):
+                tt = m.get("train_ticket") or {}
+                if not tt:
+                    continue
+                display_name = (m.get("aadhaar_extracted_name") or m.get("name") or "").strip()
+                rows_out.append(
+                    [
+                        fam.get("group_no") or str(fam.get("sheet_row", "")),
+                        fam.get("family_name", "") if idx == 1 else "↳ (same family)",
+                        display_name,
+                        tt.get("train_number", ""),
+                        tt.get("train_name", ""),
+                        tt.get("travel_date", ""),
+                        tt.get("departure_time", ""),
+                        tt.get("departure_station", ""),
+                        tt.get("arrival_station", ""),
+                        tt.get("coach_number", ""),
+                        tt.get("seat_number", ""),
+                        tt.get("berth_type", ""),
+                        tt.get("pnr", ""),
+                    ]
+                )
+
+        ws.clear()
+        ws.update(range_name="A1", values=rows_out)
+        return {"synced_tab": True, "rows_written": len(rows_out) - 1}
+    except Exception as exc:
+        return {"synced_tab": False, "error": str(exc)}

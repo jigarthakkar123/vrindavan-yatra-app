@@ -123,17 +123,23 @@ function renderFamilies() {
           ? `<span class="badge badge-info">Partial ${f.received_count}/${f.members.length}</span>`
           : `<span class="badge badge-warn">⏳ 0/${f.members.length}</span>`;
 
+      const isTrainFamily = (f.coming_by || "").toLowerCase().includes("train");
       const membersHtml = isOpen
         ? `<div class="family-members">
             ${f.members
               .map((m) => {
                 const mob = m.mobile || (f.mobiles && f.mobiles[0]) || "";
                 const waUrl = m.aadhaar_status === "pending" ? formatWhatsAppUrl(mob, m.name, f.family_name) : null;
+                const tt = m.train_ticket;
+                const trainBadge = tt
+                  ? `<span class="badge badge-info">🚆 ${escapeHtml(tt.train_number || tt.train_name || "Train")} ${tt.coach_number ? "• " + escapeHtml(tt.coach_number) : ""}${tt.seat_number ? "/" + escapeHtml(tt.seat_number) : ""}${tt.berth_type ? " (" + escapeHtml(tt.berth_type) + ")" : ""}</span>`
+                  : "";
                 return `
                   <div class="member-row">
                     <div class="member-info">
                       <strong>${escapeHtml(m.name)}</strong>
                       <span>${mob ? "📞 " + escapeHtml(mob) : "No mobile"}${m.aadhaar_last4 ? " • XXXX-" + escapeHtml(m.aadhaar_last4) : ""}</span>
+                      ${trainBadge}
                     </div>
                     <div class="member-actions">
                       ${statusBadge(m)}
@@ -141,6 +147,11 @@ function renderFamilies() {
                         m.has_file
                           ? `<a href="/api/aadhaar/download/${m.id}" class="btn btn-primary btn-sm">⬇ Download</a>`
                           : `<button class="btn btn-ghost btn-sm" onclick="triggerDirectUpload(${m.id})">📤 Upload</button>`
+                      }
+                      ${
+                        isTrainFamily
+                          ? `<button class="btn btn-secondary btn-sm" onclick="openTrainModal(${f.id}, ${m.id})">🚆 ${tt ? "Edit Train" : "Assign Train"}</button>`
+                          : ""
                       }
                       ${
                         waUrl
@@ -558,6 +569,105 @@ $("btnReceivedReport").addEventListener("click", () => openReport("received"));
 $("btnPendingReport").addEventListener("click", () => openReport("pending"));
 $("modalCloseBtn").addEventListener("click", () => $("reportModal").classList.add("hidden"));
 $("modalBackdrop").addEventListener("click", () => $("reportModal").classList.add("hidden"));
+
+// Train Ticket Modal & Train Chart Report
+let activeTrainGuestId = null;
+
+window.openTrainModal = function (famId, guestId) {
+  const fam = state.families.find((f) => f.id === famId);
+  const member = fam && fam.members.find((m) => m.id === guestId);
+  if (!fam || !member) return;
+
+  activeTrainGuestId = guestId;
+  $("trainModalTitle").textContent = `🚆 Train Ticket — ${member.name}`;
+  $("trainModalSub").textContent = `Family #${fam.group_no || fam.sheet_row}: ${fam.family_name}`;
+
+  const tt = member.train_ticket || {};
+  $("ttTrainNo").value = tt.train_number || "";
+  $("ttTrainName").value = tt.train_name || "";
+  $("ttDate").value = tt.travel_date || "";
+  $("ttTime").value = tt.departure_time || "";
+  $("ttFrom").value = tt.departure_station || "";
+  $("ttTo").value = tt.arrival_station || "";
+  $("ttCoach").value = tt.coach_number || "";
+  $("ttSeat").value = tt.seat_number || "";
+  $("ttBerth").value = tt.berth_type || "";
+  $("ttPnr").value = tt.pnr || "";
+  $("ttApplyFamily").checked = false;
+
+  $("trainModal").classList.remove("hidden");
+};
+
+$("trainModalCloseBtn").addEventListener("click", () => $("trainModal").classList.add("hidden"));
+$("trainModalBackdrop").addEventListener("click", () => $("trainModal").classList.add("hidden"));
+
+$("trainForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!activeTrainGuestId) return;
+  const payload = {
+    train_number: $("ttTrainNo").value.trim(),
+    train_name: $("ttTrainName").value.trim(),
+    travel_date: $("ttDate").value.trim(),
+    departure_time: $("ttTime").value.trim(),
+    departure_station: $("ttFrom").value.trim(),
+    arrival_station: $("ttTo").value.trim(),
+    coach_number: $("ttCoach").value.trim(),
+    seat_number: $("ttSeat").value.trim(),
+    berth_type: $("ttBerth").value,
+    pnr: $("ttPnr").value.trim(),
+    apply_common_to_family: $("ttApplyFamily").checked,
+  };
+  try {
+    const res = await fetch(`/api/guests/${activeTrainGuestId}/train`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed to save train ticket");
+    showToast("Train ticket saved & Google Sheet updated!", "ok");
+    $("trainModal").classList.add("hidden");
+    await loadDashboard();
+  } catch (err) {
+    showToast(err.message, "err");
+  }
+});
+
+$("btnTrainReport").addEventListener("click", async () => {
+  const modal = $("reportModal");
+  $("modalTitle").textContent = "🚆 Train Ticket Chart (Coming By: Train)";
+  $("modalSubtitle").textContent = "Loading...";
+  $("modalCsvBtn").href = "/api/reports/train?format=csv";
+  $("modalTableBody").innerHTML = `<tr><td colspan="7" style="text-align:center;padding:24px">Loading train chart...</td></tr>`;
+  modal.classList.remove("hidden");
+  try {
+    const res = await fetch("/api/reports/train");
+    const data = await res.json();
+    const items = data.items || [];
+    $("modalSubtitle").textContent = `Total ${data.count} Train passenger(s) from families marked 'Train' in Google Sheet`;
+    if (!items.length) {
+      $("modalTableBody").innerHTML = `<tr><td colspan="7" style="text-align:center;padding:24px">No families marked as Train in Google Sheet yet.</td></tr>`;
+      return;
+    }
+    $("modalTableBody").innerHTML = items
+      .map(
+        (r, idx) => `
+          <tr>
+            <td>${idx + 1}</td>
+            <td><strong>${escapeHtml(r.guest_name)}</strong></td>
+            <td>#${escapeHtml(r.group_no)} ${escapeHtml(r.family_name)}</td>
+            <td>${escapeHtml(r.mobile || "—")}</td>
+            <td>${escapeHtml(r.train_number ? `${r.train_number} ${r.train_name}` : "Not assigned")}</td>
+            <td>${escapeHtml(r.coach_number ? `${r.coach_number} / ${r.seat_number || "—"} (${r.berth_type || "—"})` : "Pending")}</td>
+            <td>${escapeHtml(r.travel_date ? `${r.travel_date} ${r.departure_time || ""}` : "—")}</td>
+          </tr>
+        `
+      )
+      .join("");
+  } catch (err) {
+    showToast("Failed to load train chart: " + err.message, "err");
+  }
+});
 
 // Filter Tabs
 document.querySelectorAll(".tab-btn").forEach((btn) => {

@@ -119,6 +119,25 @@ def init_db() -> None:
                 );
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS train_tickets (
+                    id SERIAL PRIMARY KEY,
+                    guest_id INTEGER NOT NULL UNIQUE REFERENCES guests(id) ON DELETE CASCADE,
+                    train_number TEXT DEFAULT '',
+                    train_name TEXT DEFAULT '',
+                    travel_date TEXT DEFAULT '',
+                    departure_time TEXT DEFAULT '',
+                    departure_station TEXT DEFAULT '',
+                    arrival_station TEXT DEFAULT '',
+                    coach_number TEXT DEFAULT '',
+                    seat_number TEXT DEFAULT '',
+                    berth_type TEXT DEFAULT '',
+                    pnr TEXT DEFAULT '',
+                    updated_at TEXT NOT NULL
+                );
+                """
+            )
             conn.execute("CREATE INDEX IF NOT EXISTS idx_guests_family ON guests(family_id);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_guests_name ON guests(name);")
         else:
@@ -170,6 +189,22 @@ def init_db() -> None:
                     created_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS train_tickets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    guest_id INTEGER NOT NULL UNIQUE REFERENCES guests(id) ON DELETE CASCADE,
+                    train_number TEXT DEFAULT '',
+                    train_name TEXT DEFAULT '',
+                    travel_date TEXT DEFAULT '',
+                    departure_time TEXT DEFAULT '',
+                    departure_station TEXT DEFAULT '',
+                    arrival_station TEXT DEFAULT '',
+                    coach_number TEXT DEFAULT '',
+                    seat_number TEXT DEFAULT '',
+                    berth_type TEXT DEFAULT '',
+                    pnr TEXT DEFAULT '',
+                    updated_at TEXT NOT NULL
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_guests_family ON guests(family_id);
                 CREATE INDEX IF NOT EXISTS idx_guests_name ON guests(name);
                 """
@@ -195,6 +230,8 @@ def upsert_sheet_data(parsed_families: List[Dict[str, Any]]) -> Dict[str, int]:
     with get_conn() as conn:
         existing_uploads_by_idx: Dict[tuple, Dict[str, Any]] = {}
         existing_uploads_by_name: Dict[tuple, Dict[str, Any]] = {}
+        existing_trains_by_idx: Dict[tuple, Dict[str, Any]] = {}
+        existing_trains_by_name: Dict[tuple, Dict[str, Any]] = {}
 
         rows = _exec(
             conn,
@@ -212,6 +249,22 @@ def upsert_sheet_data(parsed_families: List[Dict[str, Any]]) -> Dict[str, int]:
             existing_uploads_by_idx[(fam_key, item["member_index"])] = item
             existing_uploads_by_name[(fam_key, item["name"].strip().lower())] = item
 
+        t_rows = _exec(
+            conn,
+            """
+            SELECT tt.*, g.member_index, g.name AS guest_name, f.family_name
+            FROM train_tickets tt
+            JOIN guests g ON g.id = tt.guest_id
+            JOIN families f ON f.id = g.family_id
+            """,
+        ).fetchall()
+        for tr in t_rows:
+            td = dict(tr)
+            fam_key = td["family_name"].strip().lower()
+            existing_trains_by_idx[(fam_key, td["member_index"])] = td
+            existing_trains_by_name[(fam_key, td["guest_name"].strip().lower())] = td
+
+        _exec(conn, "DELETE FROM train_tickets")
         _exec(conn, "DELETE FROM guests")
         _exec(conn, "DELETE FROM families")
 
@@ -253,7 +306,7 @@ def upsert_sheet_data(parsed_families: List[Dict[str, Any]]) -> Dict[str, int]:
                     final_name = saved["name"] if member["is_placeholder"] and not saved["is_placeholder"] else m_name
                     if member["is_placeholder"] and saved.get("aadhaar_extracted_name"):
                         final_name = saved["aadhaar_extracted_name"]
-                    _exec(
+                    new_guest_id = _insert_id(
                         conn,
                         """
                         INSERT INTO guests (
@@ -278,7 +331,7 @@ def upsert_sheet_data(parsed_families: List[Dict[str, Any]]) -> Dict[str, int]:
                         ),
                     )
                 else:
-                    _exec(
+                    new_guest_id = _insert_id(
                         conn,
                         """
                         INSERT INTO guests (
@@ -293,6 +346,32 @@ def upsert_sheet_data(parsed_families: List[Dict[str, Any]]) -> Dict[str, int]:
                             member["mobile"],
                         ),
                     )
+                saved_train = existing_trains_by_name.get((fam_key, m_name.strip().lower())) or existing_trains_by_idx.get((fam_key, m_idx))
+                if saved_train:
+                    _exec(
+                        conn,
+                        """
+                        INSERT INTO train_tickets (
+                            guest_id, train_number, train_name, travel_date, departure_time,
+                            departure_station, arrival_station, coach_number, seat_number,
+                            berth_type, pnr, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            new_guest_id,
+                            saved_train.get("train_number", ""),
+                            saved_train.get("train_name", ""),
+                            saved_train.get("travel_date", ""),
+                            saved_train.get("departure_time", ""),
+                            saved_train.get("departure_station", ""),
+                            saved_train.get("arrival_station", ""),
+                            saved_train.get("coach_number", ""),
+                            saved_train.get("seat_number", ""),
+                            saved_train.get("berth_type", ""),
+                            saved_train.get("pnr", ""),
+                            saved_train.get("updated_at", now),
+                        ),
+                    )
                 guest_count += 1
 
         return {"families": fam_count, "guests": guest_count}
@@ -304,9 +383,13 @@ def get_all_families_with_guests() -> List[Dict[str, Any]]:
         guest_rows = _exec(
             conn,
             """
-            SELECT g.*, af.original_filename, af.content_type, af.file_size
+            SELECT g.*, af.original_filename, af.content_type, af.file_size,
+                   tt.train_number, tt.train_name, tt.travel_date, tt.departure_time,
+                   tt.departure_station, tt.arrival_station, tt.coach_number,
+                   tt.seat_number, tt.berth_type, tt.pnr
             FROM guests g
             LEFT JOIN aadhaar_files af ON af.id = g.aadhaar_file_id
+            LEFT JOIN train_tickets tt ON tt.guest_id = g.id
             ORDER BY g.family_id ASC, g.member_index ASC
             """,
         ).fetchall()
@@ -315,6 +398,19 @@ def get_all_families_with_guests() -> List[Dict[str, Any]]:
     for g in guest_rows:
         gd = dict(g)
         gd["has_file"] = gd["aadhaar_file_id"] is not None
+        train_fields = {
+            "train_number": gd.pop("train_number", "") or "",
+            "train_name": gd.pop("train_name", "") or "",
+            "travel_date": gd.pop("travel_date", "") or "",
+            "departure_time": gd.pop("departure_time", "") or "",
+            "departure_station": gd.pop("departure_station", "") or "",
+            "arrival_station": gd.pop("arrival_station", "") or "",
+            "coach_number": gd.pop("coach_number", "") or "",
+            "seat_number": gd.pop("seat_number", "") or "",
+            "berth_type": gd.pop("berth_type", "") or "",
+            "pnr": gd.pop("pnr", "") or "",
+        }
+        gd["train_ticket"] = train_fields if any(train_fields.values()) else None
         guests_by_fam.setdefault(gd["family_id"], []).append(gd)
 
     result = []
@@ -665,4 +761,125 @@ def remove_guest_from_family(guest_id: int) -> Dict[str, Any]:
             "new_person_count": total_in_fam,
             "received_in_family": received_in_fam,
             "total_in_family": total_in_fam,
+        }
+
+
+def _upsert_single_train(conn, guest_id: int, data: Dict[str, str], now: str) -> None:
+    existing = _exec(conn, "SELECT id FROM train_tickets WHERE guest_id = ?", (guest_id,)).fetchone()
+    if existing:
+        _exec(
+            conn,
+            """
+            UPDATE train_tickets
+            SET train_number = ?, train_name = ?, travel_date = ?, departure_time = ?,
+                departure_station = ?, arrival_station = ?, coach_number = ?,
+                seat_number = ?, berth_type = ?, pnr = ?, updated_at = ?
+            WHERE guest_id = ?
+            """,
+            (
+                data["train_number"],
+                data["train_name"],
+                data["travel_date"],
+                data["departure_time"],
+                data["departure_station"],
+                data["arrival_station"],
+                data["coach_number"],
+                data["seat_number"],
+                data["berth_type"],
+                data["pnr"],
+                now,
+                guest_id,
+            ),
+        )
+    else:
+        _exec(
+            conn,
+            """
+            INSERT INTO train_tickets (
+                guest_id, train_number, train_name, travel_date, departure_time,
+                departure_station, arrival_station, coach_number, seat_number,
+                berth_type, pnr, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                guest_id,
+                data["train_number"],
+                data["train_name"],
+                data["travel_date"],
+                data["departure_time"],
+                data["departure_station"],
+                data["arrival_station"],
+                data["coach_number"],
+                data["seat_number"],
+                data["berth_type"],
+                data["pnr"],
+                now,
+            ),
+        )
+
+
+def save_train_ticket(
+    guest_id: int,
+    ticket: Dict[str, Any],
+    apply_common_to_family: bool = False,
+) -> Dict[str, Any]:
+    now = _now_iso()
+    clean = {
+        "train_number": (ticket.get("train_number") or "").strip(),
+        "train_name": (ticket.get("train_name") or "").strip(),
+        "travel_date": (ticket.get("travel_date") or "").strip(),
+        "departure_time": (ticket.get("departure_time") or "").strip(),
+        "departure_station": (ticket.get("departure_station") or "").strip(),
+        "arrival_station": (ticket.get("arrival_station") or "").strip(),
+        "coach_number": (ticket.get("coach_number") or "").strip().upper(),
+        "seat_number": (ticket.get("seat_number") or "").strip(),
+        "berth_type": (ticket.get("berth_type") or "").strip(),
+        "pnr": (ticket.get("pnr") or "").strip(),
+    }
+
+    with get_conn() as conn:
+        row = _exec(
+            conn,
+            """
+            SELECT g.id, g.name, g.family_id, f.family_name, f.coming_by
+            FROM guests g
+            JOIN families f ON f.id = g.family_id
+            WHERE g.id = ?
+            """,
+            (guest_id,),
+        ).fetchone()
+        if not row:
+            raise ValueError(f"Guest {guest_id} not found")
+
+        if "train" not in (row["coming_by"] or "").lower():
+            raise ValueError(
+                f"Family '{row['family_name']}' is not marked as 'Train' in Google Sheet (Coming By: '{row['coming_by'] or 'Not set'}')"
+            )
+
+        _upsert_single_train(conn, guest_id, clean, now)
+
+        updated_count = 1
+        if apply_common_to_family:
+            siblings = _exec(
+                conn,
+                "SELECT id FROM guests WHERE family_id = ? AND id != ?",
+                (row["family_id"], guest_id),
+            ).fetchall()
+            for sib in siblings:
+                sib_id = sib["id"]
+                existing_sib = _exec(
+                    conn, "SELECT seat_number, berth_type FROM train_tickets WHERE guest_id = ?", (sib_id,)
+                ).fetchone()
+                sib_data = dict(clean)
+                sib_data["seat_number"] = existing_sib["seat_number"] if existing_sib else ""
+                sib_data["berth_type"] = existing_sib["berth_type"] if existing_sib else ""
+                _upsert_single_train(conn, sib_id, sib_data, now)
+                updated_count += 1
+
+        return {
+            "guest_id": guest_id,
+            "guest_name": row["name"],
+            "family_id": row["family_id"],
+            "family_name": row["family_name"],
+            "updated_members": updated_count,
         }

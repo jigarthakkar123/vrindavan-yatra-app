@@ -129,6 +129,9 @@
         <button id="btnPendingReport" class="btn btn-report-pending">
           ⏳ Aadhaar Pending Report <span id="badgePending" class="count-badge">0</span>
         </button>
+        <button id="btnTrainReport" class="btn btn-secondary">
+          🚆 Train Chart
+        </button>
       </div>
     </section>
 
@@ -180,6 +183,81 @@
             <tbody id="modalTableBody"></tbody>
           </table>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Train Ticket Modal -->
+  <div id="trainModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="trainModalBackdrop"></div>
+    <div class="modal-content" style="max-width:620px">
+      <div class="modal-header">
+        <div>
+          <h3 id="trainModalTitle">🚆 Assign Train Ticket</h3>
+          <p id="trainModalSub" class="modal-sub"></p>
+        </div>
+        <button id="trainModalCloseBtn" class="btn btn-ghost">&times; Close</button>
+      </div>
+      <div class="modal-body">
+        <form id="trainForm" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Train Number</label>
+            <input type="text" id="ttTrainNo" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="e.g. 12915" />
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Train Name</label>
+            <input type="text" id="ttTrainName" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="e.g. Ashram Express" />
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Travel Date</label>
+            <input type="date" id="ttDate" class="search-input" style="padding:8px 10px;font-size:0.86rem" />
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Departure Time</label>
+            <input type="time" id="ttTime" class="search-input" style="padding:8px 10px;font-size:0.86rem" />
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Departure Station</label>
+            <input type="text" id="ttFrom" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="e.g. Ahmedabad (ADI)" />
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Arrival Station</label>
+            <input type="text" id="ttTo" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="e.g. Mathura Jn (MTJ)" />
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Coach Number</label>
+            <input type="text" id="ttCoach" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="e.g. B2, S4, A1" />
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Seat Number</label>
+            <input type="text" id="ttSeat" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="e.g. 42" />
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Berth Type</label>
+            <select id="ttBerth" class="search-input" style="padding:8px 10px;font-size:0.86rem">
+              <option value="">Select Berth</option>
+              <option value="Lower">Lower</option>
+              <option value="Middle">Middle</option>
+              <option value="Upper">Upper</option>
+              <option value="Side Lower">Side Lower</option>
+              <option value="Side Upper">Side Upper</option>
+              <option value="Chair Car">Chair Car</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">PNR (Optional)</label>
+            <input type="text" id="ttPnr" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="10-digit PNR" />
+          </div>
+          <div style="grid-column:1 / -1;display:flex;align-items:center;gap:8px;margin-top:4px">
+            <input type="checkbox" id="ttApplyFamily" />
+            <label for="ttApplyFamily" style="font-size:0.84rem;color:var(--text);cursor:pointer">
+              Apply Train No, Name, Date, Time, Stations &amp; Coach to all members of this family
+            </label>
+          </div>
+          <div style="grid-column:1 / -1;display:flex;justify-content:flex-end;gap:8px;margin-top:8px">
+            <button type="submit" class="btn btn-primary">💾 Save Train Ticket &amp; Sync Sheet</button>
+          </div>
+        </form>
       </div>
     </div>
   </div>
