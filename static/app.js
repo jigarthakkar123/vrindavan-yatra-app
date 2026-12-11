@@ -387,12 +387,38 @@ async function handleBatchUpload(files) {
               )
               .join("")}
           </div>
+          <div style="margin-top:8px">
+            <input type="text" class="search-input manual-pick-input" style="padding:7px 10px;font-size:0.8rem" placeholder="Or type family/guest name (e.g. Arun, Photo-video) to assign..." />
+            <div class="candidate-list manual-pick-results"></div>
+          </div>
         `;
         itemEl.querySelectorAll(".candidate-btn").forEach((btn) => {
           btn.addEventListener("click", async () => {
             const gid = Number(btn.dataset.guestId);
             await confirmPendingUpload(data.pending_file_id, gid, ext, itemEl, file.name);
           });
+        });
+        const manualInput = itemEl.querySelector(".manual-pick-input");
+        const manualResults = itemEl.querySelector(".manual-pick-results");
+        let mTimer = null;
+        manualInput.addEventListener("input", () => {
+          clearTimeout(mTimer);
+          const q = manualInput.value.trim();
+          if (!q) { manualResults.innerHTML = ""; return; }
+          mTimer = setTimeout(async () => {
+            const r = await fetch(`/api/guests/search?q=${encodeURIComponent(q)}`);
+            const d = await r.json();
+            manualResults.innerHTML = (d.results || []).slice(0, 6).map((g) => `
+              <button class="candidate-btn" data-guest-id="${g.id}">
+                ${escapeHtml(g.name)} (${escapeHtml(g.family_name)})
+              </button>
+            `).join("");
+            manualResults.querySelectorAll(".candidate-btn").forEach((b) => {
+              b.addEventListener("click", async () => {
+                await confirmPendingUpload(data.pending_file_id, Number(b.dataset.guestId), ext, itemEl, file.name);
+              });
+            });
+          }, 150);
         });
       }
     } catch (err) {
