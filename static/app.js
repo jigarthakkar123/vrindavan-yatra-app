@@ -1,0 +1,525 @@
+const state = {
+  families: [],
+  stats: null,
+  filter: "all",
+  expandedFamilies: new Set(),
+  directUploadGuestId: null,
+};
+
+const $ = (id) => document.getElementById(id);
+
+function showToast(msg, type = "info") {
+  const el = document.createElement("div");
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  $("toastContainer").appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function formatWhatsAppUrl(mobile, guestName, familyName) {
+  let digits = String(mobile || "").replace(/\D/g, "");
+  if (digits.length === 10) digits = "91" + digits;
+  if (digits.length < 10) return null;
+  const text = encodeURIComponent(
+    `Jay Swaminarayan 🙏\n\nVrindavan Yatra (8th March 2027 — Bhani's Wedding) mate train booking & travel preparation chal raha chhe.\n\nPlease share ${guestName} (${familyName}) nu Aadhaar Card photo/PDF at your earliest convenience. Thank you!`
+  );
+  return `https://wa.me/${digits}?text=${text}`;
+}
+
+function statusBadge(guest) {
+  if (guest.has_file) {
+    return `<span class="badge badge-ok">✅ Aadhaar Uploaded</span>`;
+  }
+  if (guest.aadhaar_status === "sheet_only") {
+    return `<span class="badge badge-info">📄 Sheet: Yes (No File)</span>`;
+  }
+  return `<span class="badge badge-warn">⏳ Pending</span>`;
+}
+
+async function loadDashboard() {
+  try {
+    const res = await fetch("/api/dashboard");
+    const data = await res.json();
+    state.families = data.families || [];
+    state.stats = data.stats || {};
+
+    $("eventTitle").textContent = data.event_title;
+    $("eventDate").textContent = data.event_date;
+    $("openSheetLink").href = data.sheet_url;
+
+    const sheetPill = $("sheetModePill");
+    if (data.write_enabled) {
+      sheetPill.textContent = "Sheet: 2-Way Sync Active";
+      sheetPill.className = "pill pill-ok";
+    } else {
+      sheetPill.textContent = "Sheet: Read-Only CSV";
+      sheetPill.className = "pill pill-warn";
+    }
+
+    const ocrPill = $("ocrModePill");
+    if (data.ocr_enabled) {
+      ocrPill.textContent = "AI OCR: Gemini Vision";
+      ocrPill.className = "pill pill-ok";
+    } else {
+      ocrPill.textContent = "OCR: Filename Fallback";
+      ocrPill.className = "pill pill-warn";
+    }
+
+    renderStats();
+    renderFamilies();
+  } catch (err) {
+    showToast("Failed to load dashboard: " + err.message, "err");
+  }
+}
+
+function renderStats() {
+  const s = state.stats;
+  if (!s) return;
+  $("kpiGroups").textContent = s.total_groups;
+  $("kpiFamBreakdown").textContent = `${s.families_received} received • ${s.families_pending} pending`;
+  $("kpiGuests").textContent = s.total_guests;
+  $("kpiReceived").textContent = s.aadhaar_received_guests;
+  $("kpiFilesUploaded").textContent = `${s.aadhaar_files_uploaded} file(s) stored for 1-click download`;
+  $("kpiPending").textContent = s.aadhaar_pending_guests;
+
+  $("badgeReceived").textContent = s.aadhaar_received_guests;
+  $("badgePending").textContent = s.aadhaar_pending_guests;
+
+  const pct = s.total_guests > 0 ? Math.round((s.aadhaar_received_guests / s.total_guests) * 100) : 0;
+  $("progressPct").textContent = `${pct}% (${s.aadhaar_received_guests}/${s.total_guests} guests)`;
+  $("progressFill").style.width = `${pct}%`;
+}
+
+function renderFamilies() {
+  const container = $("familyList");
+  const filtered = state.families.filter((f) => {
+    if (state.filter === "pending") return f.pending_count > 0;
+    if (state.filter === "received") return f.received_count > 0;
+    if (state.filter === "train") return (f.coming_by || "").toLowerCase().includes("train");
+    return true;
+  });
+
+  if (!filtered.length) {
+    container.innerHTML = `<div class="loading-state">No families match this filter.</div>`;
+    return;
+  }
+
+  container.innerHTML = filtered
+    .map((f) => {
+      const isOpen = state.expandedFamilies.has(f.id);
+      const mobText = (f.mobiles || []).slice(0, 2).join(", ");
+      const statusHtml =
+        f.pending_count === 0
+          ? `<span class="badge badge-ok">✅ All ${f.received_count}/${f.members.length}</span>`
+          : f.received_count > 0
+          ? `<span class="badge badge-info">Partial ${f.received_count}/${f.members.length}</span>`
+          : `<span class="badge badge-warn">⏳ 0/${f.members.length}</span>`;
+
+      const membersHtml = isOpen
+        ? `<div class="family-members">
+            ${f.members
+              .map((m) => {
+                const mob = m.mobile || (f.mobiles && f.mobiles[0]) || "";
+                const waUrl = m.aadhaar_status === "pending" ? formatWhatsAppUrl(mob, m.name, f.family_name) : null;
+                return `
+                  <div class="member-row">
+                    <div class="member-info">
+                      <strong>${escapeHtml(m.name)}</strong>
+                      <span>${mob ? "📞 " + escapeHtml(mob) : "No mobile"}${m.aadhaar_last4 ? " • XXXX-" + escapeHtml(m.aadhaar_last4) : ""}</span>
+                    </div>
+                    <div class="member-actions">
+                      ${statusBadge(m)}
+                      ${
+                        m.has_file
+                          ? `<a href="/api/aadhaar/download/${m.id}" class="btn btn-primary btn-sm">⬇ Download</a>`
+                          : `<button class="btn btn-ghost btn-sm" onclick="triggerDirectUpload(${m.id})">📤 Upload</button>`
+                      }
+                      ${
+                        waUrl
+                          ? `<a href="${waUrl}" target="_blank" rel="noopener" class="btn btn-whatsapp btn-sm">WhatsApp</a>`
+                          : ""
+                      }
+                    </div>
+                  </div>
+                `;
+              })
+              .join("")}
+          </div>`
+        : "";
+
+      return `
+        <div class="family-card">
+          <div class="family-head" onclick="toggleFamily(${f.id})">
+            <div class="family-title">
+              <span class="group-num">#${escapeHtml(f.group_no || f.sheet_row)}</span>
+              <strong>${escapeHtml(f.family_name)}</strong>
+              <span style="font-size:0.8rem;color:var(--muted)">(${f.person_count} guests${mobText ? " • " + escapeHtml(mobText) : ""})</span>
+            </div>
+            <div class="family-meta">
+              ${f.coming_by ? `<span class="badge badge-info">🚆 ${escapeHtml(f.coming_by)}</span>` : ""}
+              ${statusHtml}
+              <span style="font-size:0.82rem;color:var(--muted)">${isOpen ? "▲" : "▼"}</span>
+            </div>
+          </div>
+          ${membersHtml}
+        </div>
+      `;
+    })
+    .join("");
+}
+
+window.toggleFamily = function (famId) {
+  if (state.expandedFamilies.has(famId)) {
+    state.expandedFamilies.delete(famId);
+  } else {
+    state.expandedFamilies.add(famId);
+  }
+  renderFamilies();
+};
+
+window.triggerDirectUpload = function (guestId) {
+  state.directUploadGuestId = guestId;
+  $("directUploadInput").value = "";
+  $("directUploadInput").click();
+};
+
+$("directUploadInput").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file || !state.directUploadGuestId) return;
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("guest_id", state.directUploadGuestId);
+  fd.append("auto_confirm", "true");
+  showToast(`Uploading ${file.name}...`);
+  try {
+    const res = await fetch("/api/aadhaar/upload", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Upload failed");
+    showToast(`Saved Aadhaar for ${data.saved_info.guest_name}!`, "ok");
+    await loadDashboard();
+  } catch (err) {
+    showToast(err.message, "err");
+  }
+});
+
+// Search with Auto-Suggest
+let searchTimer = null;
+const searchInput = $("guestSearchInput");
+const searchDropdown = $("searchDropdown");
+const clearSearchBtn = $("clearSearchBtn");
+
+searchInput.addEventListener("input", () => {
+  const q = searchInput.value.trim();
+  clearSearchBtn.classList.toggle("hidden", !q);
+  clearTimeout(searchTimer);
+  if (!q) {
+    searchDropdown.classList.add("hidden");
+    return;
+  }
+  searchTimer = setTimeout(() => runGuestSearch(q), 150);
+});
+
+clearSearchBtn.addEventListener("click", () => {
+  searchInput.value = "";
+  clearSearchBtn.classList.add("hidden");
+  searchDropdown.classList.add("hidden");
+  $("selectedGuestCard").classList.add("hidden");
+});
+
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".search-box-wrap")) {
+    searchDropdown.classList.add("hidden");
+  }
+});
+
+async function runGuestSearch(q) {
+  try {
+    const res = await fetch(`/api/guests/search?q=${encodeURIComponent(q)}`);
+    const data = await res.json();
+    const results = data.results || [];
+    if (!results.length) {
+      searchDropdown.innerHTML = `<div class="search-item"><div class="search-item-main"><strong>No matching guest found</strong><span>Try family name or mobile number</span></div></div>`;
+      searchDropdown.classList.remove("hidden");
+      return;
+    }
+
+    searchDropdown.innerHTML = results
+      .map((g) => {
+        const mob = g.mobile || (g.family_mobiles && g.family_mobiles[0]) || "";
+        return `
+          <div class="search-item" data-guest-id="${g.id}">
+            <div class="search-item-main">
+              <strong>${escapeHtml(g.name)}</strong>
+              <span>Family: ${escapeHtml(g.family_name)} ${mob ? "• " + escapeHtml(mob) : ""}</span>
+            </div>
+            <div>
+              ${
+                g.has_file
+                  ? `<a href="/api/aadhaar/download/${g.id}" class="btn btn-primary btn-sm" onclick="event.stopPropagation()">⬇ Download</a>`
+                  : statusBadge(g)
+              }
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    searchDropdown.querySelectorAll(".search-item[data-guest-id]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const gid = Number(el.dataset.guestId);
+        const guest = results.find((r) => r.id === gid);
+        if (guest) selectGuest(guest);
+        searchDropdown.classList.add("hidden");
+      });
+    });
+
+    searchDropdown.classList.remove("hidden");
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+function selectGuest(g) {
+  const mob = g.mobile || (g.family_mobiles && g.family_mobiles[0]) || "No mobile";
+  const waUrl = g.aadhaar_status === "pending" ? formatWhatsAppUrl(mob, g.name, g.family_name) : null;
+  const card = $("selectedGuestCard");
+  card.innerHTML = `
+    <div>
+      <strong style="font-size:1rem">${escapeHtml(g.name)}</strong>
+      <div style="font-size:0.82rem;color:var(--muted)">
+        Family #${escapeHtml(g.group_no || g.sheet_row)}: ${escapeHtml(g.family_name)} &bull; 📞 ${escapeHtml(mob)}
+        ${g.coming_by ? " &bull; 🚆 " + escapeHtml(g.coming_by) : ""}
+      </div>
+      <div style="margin-top:6px">${statusBadge(g)}</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      ${
+        g.has_file
+          ? `<a href="/api/aadhaar/download/${g.id}" class="btn btn-primary">⬇ Download Aadhaar Card</a>`
+          : `<button class="btn btn-primary" onclick="triggerDirectUpload(${g.id})">📤 Upload Aadhaar Now</button>`
+      }
+      ${waUrl ? `<a href="${waUrl}" target="_blank" rel="noopener" class="btn btn-whatsapp">WhatsApp Reminder</a>` : ""}
+    </div>
+  `;
+  card.classList.remove("hidden");
+}
+
+// Drag & Drop Smart Aadhaar Upload
+const dropZone = $("dropZone");
+const fileInput = $("aadhaarFileInput");
+
+dropZone.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  dropZone.classList.add("dragover");
+});
+
+dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+
+dropZone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropZone.classList.remove("dragover");
+  if (e.dataTransfer.files.length) {
+    handleBatchUpload(Array.from(e.dataTransfer.files));
+  }
+});
+
+fileInput.addEventListener("change", () => {
+  if (fileInput.files.length) {
+    handleBatchUpload(Array.from(fileInput.files));
+    fileInput.value = "";
+  }
+});
+
+async function handleBatchUpload(files) {
+  const resultsBox = $("uploadResults");
+  for (const file of files) {
+    const itemEl = document.createElement("div");
+    itemEl.className = "upload-item";
+    itemEl.innerHTML = `⏳ Analyzing <strong>${escapeHtml(file.name)}</strong> & checking Google Sheet...`;
+    resultsBox.prepend(itemEl);
+
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("auto_confirm", "true");
+
+    try {
+      const res = await fetch("/api/aadhaar/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Upload failed");
+
+      if (data.saved) {
+        const info = data.saved_info;
+        const sheetMsg = data.sheet_sync?.synced_to_sheet
+          ? "✅ Google Sheet updated!"
+          : "💾 Saved in app (Read-Only Sheet mode)";
+        itemEl.className = "upload-item ok";
+        itemEl.innerHTML = `
+          <div><strong>✅ ${escapeHtml(file.name)}</strong> → Matched <strong>${escapeHtml(info.guest_name)}</strong> (${escapeHtml(info.family_name)})</div>
+          <div style="font-size:0.78rem;margin-top:4px">${sheetMsg}</div>
+        `;
+        showToast(`Matched & saved: ${info.guest_name}`, "ok");
+      } else if (data.needs_confirmation) {
+        const ext = data.extracted || {};
+        const candidates = (data.match && data.match.candidates) || [];
+        itemEl.className = "upload-item needs-confirm";
+        itemEl.innerHTML = `
+          <div><strong>⚠️ Confirm Guest for ${escapeHtml(file.name)}</strong></div>
+          <div style="font-size:0.78rem;margin-top:2px">
+            Extracted Name: <strong>${escapeHtml(ext.full_name || "Unknown")}</strong>
+            ${ext.aadhaar_last4 ? ` • Last 4: ${escapeHtml(ext.aadhaar_last4)}` : ""}
+          </div>
+          <div class="candidate-list">
+            ${candidates
+              .map(
+                (c) => `
+                  <button class="candidate-btn" data-guest-id="${c.guest_id}">
+                    ${escapeHtml(c.guest_name)} (${escapeHtml(c.family_name)}) — ${c.score}%
+                  </button>
+                `
+              )
+              .join("")}
+          </div>
+        `;
+        itemEl.querySelectorAll(".candidate-btn").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const gid = Number(btn.dataset.guestId);
+            await confirmPendingUpload(data.pending_file_id, gid, ext, itemEl, file.name);
+          });
+        });
+      }
+    } catch (err) {
+      itemEl.className = "upload-item needs-confirm";
+      itemEl.innerHTML = `❌ <strong>${escapeHtml(file.name)}</strong>: ${escapeHtml(err.message)}`;
+    }
+  }
+  await loadDashboard();
+}
+
+async function confirmPendingUpload(pendingFileId, guestId, extracted, itemEl, filename) {
+  try {
+    const res = await fetch("/api/aadhaar/confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pending_file_id: pendingFileId,
+        guest_id: guestId,
+        extracted,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Confirm failed");
+    const info = data.saved_info;
+    itemEl.className = "upload-item ok";
+    itemEl.innerHTML = `✅ <strong>${escapeHtml(filename)}</strong> confirmed for <strong>${escapeHtml(info.guest_name)}</strong> (${escapeHtml(info.family_name)})`;
+    showToast(`Confirmed ${info.guest_name}!`, "ok");
+    await loadDashboard();
+  } catch (err) {
+    showToast(err.message, "err");
+  }
+}
+
+// Reports Modal
+async function openReport(kind) {
+  const modal = $("reportModal");
+  $("modalTitle").textContent =
+    kind === "received"
+      ? "✅ Aadhaar Received Report (આવી ગયા છે)"
+      : "⏳ Aadhaar Pending Report (બાકી છે)";
+  $("modalSubtitle").textContent = "Loading...";
+  $("modalCsvBtn").href = `/api/reports/${kind}?format=csv`;
+  $("modalTableBody").innerHTML = `<tr><td colspan="7" style="text-align:center;padding:24px">Loading report...</td></tr>`;
+  modal.classList.remove("hidden");
+
+  try {
+    const res = await fetch(`/api/reports/${kind}`);
+    const data = await res.json();
+    const items = data.items || [];
+    $("modalSubtitle").textContent = `Total ${data.count} guest(s) in this report`;
+
+    if (!items.length) {
+      $("modalTableBody").innerHTML = `<tr><td colspan="7" style="text-align:center;padding:24px">No guests in this category!</td></tr>`;
+      return;
+    }
+
+    $("modalTableBody").innerHTML = items
+      .map((g, idx) => {
+        const mob = g.mobile || (g.family_mobiles && g.family_mobiles[0]) || "";
+        const waUrl = kind === "pending" ? formatWhatsAppUrl(mob, g.name, g.family_name) : null;
+        return `
+          <tr>
+            <td>${idx + 1}</td>
+            <td><strong>${escapeHtml(g.name)}</strong></td>
+            <td>#${escapeHtml(g.group_no || g.sheet_row)} ${escapeHtml(g.family_name)}</td>
+            <td>${escapeHtml(mob || "—")}</td>
+            <td>${escapeHtml(g.coming_by || "—")}</td>
+            <td>${statusBadge(g)}</td>
+            <td>
+              ${
+                g.has_file
+                  ? `<a href="/api/aadhaar/download/${g.id}" class="btn btn-primary btn-sm">⬇ Download</a>`
+                  : waUrl
+                  ? `<a href="${waUrl}" target="_blank" rel="noopener" class="btn btn-whatsapp btn-sm">WhatsApp</a>`
+                  : `<button class="btn btn-ghost btn-sm" onclick="triggerDirectUpload(${g.id})">📤 Upload</button>`
+              }
+            </td>
+          </tr>
+        `;
+      })
+      .join("");
+  } catch (err) {
+    showToast("Failed to load report: " + err.message, "err");
+  }
+}
+
+$("btnReceivedReport").addEventListener("click", () => openReport("received"));
+$("btnPendingReport").addEventListener("click", () => openReport("pending"));
+$("modalCloseBtn").addEventListener("click", () => $("reportModal").classList.add("hidden"));
+$("modalBackdrop").addEventListener("click", () => $("reportModal").classList.add("hidden"));
+
+// Filter Tabs
+document.querySelectorAll(".tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    state.filter = btn.dataset.filter;
+    renderFamilies();
+  });
+});
+
+// Sync & ZIP buttons
+$("syncBtn").addEventListener("click", async () => {
+  const btn = $("syncBtn");
+  btn.disabled = true;
+  btn.textContent = "↻ Syncing...";
+  try {
+    const res = await fetch("/api/sync", { method: "POST" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Sync failed");
+    showToast(`Synced ${data.families} groups & ${data.guests} guests!`, "ok");
+    await loadDashboard();
+  } catch (err) {
+    showToast(err.message, "err");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "↻ Sync Sheet";
+  }
+});
+
+$("zipBtn").addEventListener("click", () => {
+  if (!state.stats || state.stats.aadhaar_files_uploaded === 0) {
+    showToast("No Aadhaar files uploaded yet to download as ZIP.", "err");
+    return;
+  }
+  window.location.href = "/api/aadhaar/download-all-zip";
+});
+
+// Initial load
+loadDashboard();

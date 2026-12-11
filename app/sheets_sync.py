@@ -1,0 +1,237 @@
+import csv
+import io
+import json
+import re
+from typing import Any, Dict, List, Optional, Tuple
+
+import gspread
+import httpx
+from google.oauth2.service_account import Credentials
+
+from app.config import (
+    GOOGLE_SERVICE_ACCOUNT_JSON,
+    GOOGLE_SHEET_GID,
+    GOOGLE_SHEET_ID,
+)
+
+SCOPES = [
+    "https://www.googleapis.com/auth/spreadsheets",
+    "https://www.googleapis.com/auth/drive.readonly",
+]
+
+
+def is_write_enabled() -> bool:
+    return bool(GOOGLE_SERVICE_ACCOUNT_JSON)
+
+
+def _get_gspread_client() -> Optional[gspread.Client]:
+    if not GOOGLE_SERVICE_ACCOUNT_JSON:
+        return None
+    info = json.loads(GOOGLE_SERVICE_ACCOUNT_JSON)
+    if isinstance(info.get("private_key"), str):
+        info["private_key"] = info["private_key"].replace("\\n", "\n")
+    creds = Credentials.from_service_account_info(info, scopes=SCOPES)
+    return gspread.authorize(creds)
+
+
+def _clean_mobile(val: str) -> str:
+    val = (val or "").strip()
+    if not val:
+        return ""
+    lower = val.lower()
+    if any(k in lower for k in ("no number", "pendin", "usa", "na", "n/a")):
+        return ""
+    digits = re.sub(r"\D", "", val)
+    return digits if len(digits) >= 8 else ""
+
+
+def fetch_sheet_rows() -> Tuple[List[List[str]], str]:
+    """
+    Fetches all rows from the Google Sheet.
+    Uses gspread if Service Account is configured; otherwise falls back to public CSV export.
+    Returns (rows, source_mode).
+    """
+    if GOOGLE_SERVICE_ACCOUNT_JSON:
+        client = _get_gspread_client()
+        sh = client.open_by_key(GOOGLE_SHEET_ID)
+        ws = sh.get_worksheet(0)
+        if GOOGLE_SHEET_GID and GOOGLE_SHEET_GID != "0":
+            for w in sh.worksheets():
+                if str(w.id) == GOOGLE_SHEET_GID:
+                    ws = w
+                    break
+        return ws.get_all_values(), "google_sheets_api"
+
+    csv_url = (
+        f"https://docs.google.com/spreadsheets/d/{GOOGLE_SHEET_ID}"
+        f"/export?format=csv&gid={GOOGLE_SHEET_GID}"
+    )
+    with httpx.Client(follow_redirects=True, timeout=20.0) as client:
+        resp = client.get(csv_url)
+        resp.raise_for_status()
+        text = resp.content.decode("utf-8-sig", errors="replace")
+    rows = list(csv.reader(io.StringIO(text)))
+    return rows, "public_csv"
+
+
+def parse_sheet_rows(rows: List[List[str]]) -> List[Dict[str, Any]]:
+    """
+    Parses the Vrindavan wedding guest list sheet, handling paired family/member rows.
+    """
+    header_idx = None
+    for idx, r in enumerate(rows):
+        cells = [c.strip().lower() for c in r]
+        if len(cells) >= 4 and "family" in cells[1] and "person" in cells[3]:
+            header_idx = idx
+            break
+
+    if header_idx is None:
+        header_idx = 6  # Default Row 7 (0-indexed 6)
+
+    def get_cell(row: List[str], col: int) -> str:
+        return row[col].strip() if col < len(row) else ""
+
+    families: List[Dict[str, Any]] = []
+    i = header_idx + 1
+    while i < len(rows):
+        row = rows[i]
+        group_no = get_cell(row, 0)
+        family_name = get_cell(row, 1)
+        person_raw = get_cell(row, 3)
+
+        if not family_name:
+            i += 1
+            continue
+
+        try:
+            person_count = max(1, int(re.sub(r"\D", "", person_raw) or "1"))
+        except ValueError:
+            person_count = 1
+
+        raw_mobiles = [get_cell(row, 4), get_cell(row, 5), get_cell(row, 6)]
+        cleaned_mobiles = [_clean_mobile(m) for m in raw_mobiles]
+        display_mobiles = [m for m in raw_mobiles if m]
+
+        sheet_aadhar = get_cell(row, 7)
+        coming_by = get_cell(row, 8)
+        remarks = get_cell(row, 9)
+
+        # Look ahead at next row for individual member names in cols 4, 5, 6
+        member_names: List[Tuple[str, str]] = []
+        if i + 1 < len(rows):
+            next_row = rows[i + 1]
+            next_no = get_cell(next_row, 0)
+            next_fam = get_cell(next_row, 1)
+            if not next_no and not next_fam:
+                for col_offset, sheet_col in enumerate((4, 5, 6)):
+                    m_name = get_cell(next_row, sheet_col)
+                    if m_name:
+                        mob = cleaned_mobiles[col_offset] if col_offset < len(cleaned_mobiles) else ""
+                        member_names.append((m_name, mob))
+                if member_names:
+                    i += 1  # Consume the sub-row
+
+        members: List[Dict[str, Any]] = []
+        if member_names:
+            for idx_m, (m_name, mob) in enumerate(member_names, start=1):
+                members.append(
+                    {
+                        "member_index": idx_m,
+                        "name": m_name,
+                        "mobile": mob,
+                        "is_placeholder": False,
+                    }
+                )
+            for idx_m in range(len(member_names) + 1, person_count + 1):
+                mob = cleaned_mobiles[idx_m - 1] if idx_m - 1 < len(cleaned_mobiles) else ""
+                members.append(
+                    {
+                        "member_index": idx_m,
+                        "name": f"{family_name} (Member {idx_m})",
+                        "mobile": mob,
+                        "is_placeholder": True,
+                    }
+                )
+        else:
+            # No individual names row; use family name for member 1
+            members.append(
+                {
+                    "member_index": 1,
+                    "name": family_name,
+                    "mobile": cleaned_mobiles[0] if cleaned_mobiles else "",
+                    "is_placeholder": False,
+                }
+            )
+            for idx_m in range(2, person_count + 1):
+                mob = cleaned_mobiles[idx_m - 1] if idx_m - 1 < len(cleaned_mobiles) else ""
+                members.append(
+                    {
+                        "member_index": idx_m,
+                        "name": f"{family_name} (Member {idx_m})",
+                        "mobile": mob,
+                        "is_placeholder": True,
+                    }
+                )
+
+        families.append(
+            {
+                "sheet_row": i + 1 if not member_names else i,  # 1-indexed family row
+                "group_no": group_no,
+                "family_name": family_name,
+                "person_count": person_count,
+                "mobiles": [m for m in cleaned_mobiles if m] or display_mobiles,
+                "sheet_aadhar_received": sheet_aadhar,
+                "coming_by": coming_by,
+                "remarks": remarks,
+                "members": members,
+            }
+        )
+        i += 1
+
+    return families
+
+
+def update_sheet_aadhaar_status(
+    sheet_row: int,
+    received_in_family: int,
+    total_in_family: int,
+) -> Dict[str, Any]:
+    """
+    Updates Column H ('Aadhar Recived') and Column J ('Remarks') in Google Sheets.
+    """
+    if not GOOGLE_SERVICE_ACCOUNT_JSON:
+        return {
+            "synced_to_sheet": False,
+            "mode": "read_only",
+            "message": "Saved in app database. Add GOOGLE_SERVICE_ACCOUNT_JSON to enable 2-way Google Sheet write.",
+        }
+
+    try:
+        client = _get_gspread_client()
+        sh = client.open_by_key(GOOGLE_SHEET_ID)
+        ws = sh.get_worksheet(0)
+        if GOOGLE_SHEET_GID and GOOGLE_SHEET_GID != "0":
+            for w in sh.worksheets():
+                if str(w.id) == GOOGLE_SHEET_GID:
+                    ws = w
+                    break
+
+        status_val = "Yes" if received_in_family >= total_in_family else f"Partial ({received_in_family}/{total_in_family})"
+        ws.update_cell(sheet_row, 8, status_val)  # Col H = 8
+        ws.update_cell(
+            sheet_row,
+            10,
+            f"Aadhaar: {received_in_family}/{total_in_family} uploaded",
+        )  # Col J = 10
+        return {
+            "synced_to_sheet": True,
+            "mode": "read_write",
+            "sheet_row": sheet_row,
+            "status_written": status_val,
+        }
+    except Exception as exc:
+        return {
+            "synced_to_sheet": False,
+            "mode": "error",
+            "message": str(exc),
+        }

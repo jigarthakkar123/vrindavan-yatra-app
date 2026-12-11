@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vrindavan Yatra — Guest & Aadhaar Manager</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">🙏 Jay Swaminarayan</div>
+        <div>
+          <h1 id="eventTitle">Vrindavan Yatra — Bhani's Wedding</h1>
+          <p class="subtitle">Departure: <strong id="eventDate">8th March 2027</strong> &bull; Guest List &amp; Aadhaar Automation</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <div class="status-pills">
+          <span id="sheetModePill" class="pill pill-neutral">Sheet: Checking...</span>
+          <span id="ocrModePill" class="pill pill-neutral">OCR: Checking...</span>
+        </div>
+        <div class="action-btns">
+          <button id="syncBtn" class="btn btn-secondary" title="Pull latest rows from Google Sheet">
+            ↻ Sync Sheet
+          </button>
+          <a id="openSheetLink" href="#" target="_blank" rel="noopener" class="btn btn-ghost">
+            ↗ Google Sheet
+          </a>
+          <button id="zipBtn" class="btn btn-ghost" title="Download all uploaded Aadhaar cards as ZIP">
+            ⬇ All Aadhaar ZIP
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- KPI Strip -->
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Total Families / Groups</div>
+        <div class="kpi-value" id="kpiGroups">—</div>
+        <div class="kpi-sub" id="kpiFamBreakdown">Loading...</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Total Guests</div>
+        <div class="kpi-value" id="kpiGuests">—</div>
+        <div class="kpi-sub">Vrindavan Yatra Roster</div>
+      </div>
+      <div class="kpi-card kpi-success">
+        <div class="kpi-label">Aadhaar Received (આવી ગયા)</div>
+        <div class="kpi-value" id="kpiReceived">—</div>
+        <div class="kpi-sub" id="kpiFilesUploaded">0 files stored for download</div>
+      </div>
+      <div class="kpi-card kpi-warning">
+        <div class="kpi-label">Aadhaar Pending (બાકી છે)</div>
+        <div class="kpi-value" id="kpiPending">—</div>
+        <div class="kpi-sub">Follow-up needed</div>
+      </div>
+    </section>
+
+    <!-- Progress Bar -->
+    <section class="progress-card">
+      <div class="progress-header">
+        <span>Travel Readiness Progress</span>
+        <strong id="progressPct">0%</strong>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+      </div>
+    </section>
+
+    <!-- Main Action Row: Search & Upload -->
+    <section class="hero-grid">
+      <!-- Left: Search + 1-Click Download -->
+      <div class="panel search-panel">
+        <div class="panel-head">
+          <div>
+            <h2>🔍 Quick Passenger Search</h2>
+            <p>Type any guest name, family name, or mobile for instant 1-click Aadhaar download</p>
+          </div>
+        </div>
+        <div class="search-box-wrap">
+          <input
+            type="text"
+            id="guestSearchInput"
+            class="search-input"
+            placeholder="Search passenger name (e.g. Anandkumar, Rupal, Bhakti)..."
+            autocomplete="off"
+          />
+          <button id="clearSearchBtn" class="clear-btn hidden" title="Clear search">&times;</button>
+          <div id="searchDropdown" class="search-dropdown hidden"></div>
+        </div>
+        <div id="selectedGuestCard" class="selected-guest-card hidden"></div>
+      </div>
+
+      <!-- Right: Smart Aadhaar Upload -->
+      <div class="panel upload-panel">
+        <div class="panel-head">
+          <div>
+            <h2>🪪 Smart Aadhaar Upload &amp; Auto-Match</h2>
+            <p>Upload 1 or multiple Aadhaar cards (Image/PDF) — auto-checks Google Sheet &amp; updates status</p>
+          </div>
+        </div>
+        <label id="dropZone" class="drop-zone">
+          <input type="file" id="aadhaarFileInput" accept="image/*,.pdf" multiple hidden />
+          <div class="drop-icon">📤</div>
+          <div class="drop-title">Drop Aadhaar Card(s) here or <span>Browse Files</span></div>
+          <div class="drop-sub">Supports JPG, PNG, WebP, PDF &bull; Batch upload supported</div>
+        </label>
+        <div id="uploadResults" class="upload-results"></div>
+      </div>
+    </section>
+
+    <!-- Report Buttons Bar -->
+    <section class="reports-bar">
+      <div class="reports-info">
+        <h3>📊 Aadhaar Status Reports</h3>
+        <p>View &amp; export separate lists for received vs. pending guests, or send 1-click WhatsApp reminders</p>
+      </div>
+      <div class="reports-buttons">
+        <button id="btnReceivedReport" class="btn btn-report-received">
+          ✅ Aadhaar Received Report <span id="badgeReceived" class="count-badge">0</span>
+        </button>
+        <button id="btnPendingReport" class="btn btn-report-pending">
+          ⏳ Aadhaar Pending Report <span id="badgePending" class="count-badge">0</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Family Directory -->
+    <section class="directory-section">
+      <div class="directory-header">
+        <h2>👨‍👩‍👧‍👦 Family &amp; Guest Directory</h2>
+        <div class="filter-tabs">
+          <button class="tab-btn active" data-filter="all">All</button>
+          <button class="tab-btn" data-filter="pending">Pending</button>
+          <button class="tab-btn" data-filter="received">Received</button>
+          <button class="tab-btn" data-filter="train">Train</button>
+        </div>
+      </div>
+      <div id="familyList" class="family-list">
+        <div class="loading-state">Loading guest list from Google Sheet...</div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Report Modal -->
+  <div id="reportModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h3 id="modalTitle">Report</h3>
+          <p id="modalSubtitle" class="modal-sub"></p>
+        </div>
+        <div class="modal-actions">
+          <a id="modalCsvBtn" href="#" class="btn btn-secondary">⬇ Export CSV</a>
+          <button id="modalCloseBtn" class="btn btn-ghost">&times; Close</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="table-wrap">
+          <table class="report-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Guest Name</th>
+                <th>Family</th>
+                <th>Mobile</th>
+                <th>Travel</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="modalTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden single-guest upload input -->
+  <input type="file" id="directUploadInput" accept="image/*,.pdf" hidden />
+
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
