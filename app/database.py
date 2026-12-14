@@ -512,8 +512,8 @@ def confirm_pending_file(
         if not guest:
             raise ValueError("Guest not found")
 
-        extracted_name = (extracted.get("full_name") or "").strip()
-        new_name = guest["name"]
+        extracted_name = (extracted.get("full_name") or "").strip().upper()
+        new_name = guest["name"].upper()
         new_placeholder = guest["is_placeholder"]
         if guest["is_placeholder"] and extracted_name:
             new_name = extracted_name
@@ -589,8 +589,8 @@ def save_aadhaar_for_guest(
             (filename, content_type, len(file_bytes), file_bytes, now),
         )
 
-        extracted_name = (extracted.get("full_name") or "").strip()
-        new_name = guest["name"]
+        extracted_name = (extracted.get("full_name") or "").strip().upper()
+        new_name = guest["name"].upper()
         new_placeholder = guest["is_placeholder"]
         if guest["is_placeholder"] and extracted_name:
             new_name = extracted_name
@@ -715,7 +715,7 @@ def get_stats() -> Dict[str, Any]:
 
 def add_guest_to_family(family_id: int, name: str, mobile: str = "") -> Dict[str, Any]:
     now = _now_iso()
-    clean_name = name.strip()
+    clean_name = name.strip().upper()
     if not clean_name:
         raise ValueError("Guest name is required")
 
@@ -970,12 +970,12 @@ def create_new_family(
     group_no: str = "",
 ) -> Dict[str, Any]:
     now = _now_iso()
-    clean_fam = family_name.strip()
+    clean_fam = family_name.strip().upper()
     if not clean_fam:
         raise ValueError("Family or guest name is required")
 
     mobiles = [m.strip() for m in (mobiles or []) if m.strip()]
-    member_names = [m.strip() for m in (member_names or []) if m.strip()]
+    member_names = [m.strip().upper() for m in (member_names or []) if m.strip()]
     person_count = max(1, person_count, len(member_names))
 
     with get_conn() as conn:

@@ -96,7 +96,7 @@ def parse_sheet_rows(rows: List[List[str]]) -> List[Dict[str, Any]]:
     while i < len(rows):
         row = rows[i]
         group_no = get_cell(row, 0)
-        family_name = get_cell(row, 1)
+        family_name = get_cell(row, 1).upper()
         person_raw = get_cell(row, 3)
 
         if not family_name:
@@ -124,7 +124,7 @@ def parse_sheet_rows(rows: List[List[str]]) -> List[Dict[str, Any]]:
             next_fam = get_cell(next_row, 1)
             if not next_no and not next_fam:
                 for col_offset, sheet_col in enumerate((4, 5, 6)):
-                    m_name = get_cell(next_row, sheet_col)
+                    m_name = get_cell(next_row, sheet_col).upper()
                     if m_name:
                         mob = cleaned_mobiles[col_offset] if col_offset < len(cleaned_mobiles) else ""
                         member_names.append((m_name, mob))
