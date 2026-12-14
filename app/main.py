@@ -21,6 +21,7 @@ from app.config import (
     EVENT_TITLE,
     GEMINI_API_KEY,
     GOOGLE_SHEET_ID,
+    ONLY_TRAIN_GUESTS,
 )
 from app.database import (
     add_guest_to_family,
@@ -59,11 +60,13 @@ from app.sheets_sync import (
 def _sync_from_sheet_internal() -> Dict[str, Any]:
     rows, source_mode = fetch_sheet_rows()
     parsed = parse_sheet_rows(rows)
+    if ONLY_TRAIN_GUESTS:
+        parsed = [f for f in parsed if "train" in (f.get("coming_by") or "").lower()]
     counts = upsert_sheet_data(parsed)
     log_sync(
         "pull_from_sheet",
         "success",
-        f"Synced {counts['families']} groups, {counts['guests']} guests via {source_mode}",
+        f"Synced {counts['families']} Train groups, {counts['guests']} guests via {source_mode}",
     )
     return {"source": source_mode, **counts}
 

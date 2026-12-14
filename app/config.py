@@ -22,3 +22,4 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash").strip()
 
 EVENT_TITLE = os.getenv("EVENT_TITLE", "Vrindavan Yatra — Bhani's Wedding")
 EVENT_DATE = os.getenv("EVENT_DATE", "8th March 2027")
+ONLY_TRAIN_GUESTS = os.getenv("ONLY_TRAIN_GUESTS", "true").strip().lower() in ("1", "true", "yes")
