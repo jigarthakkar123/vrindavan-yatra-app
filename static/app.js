@@ -34,6 +34,27 @@ function formatWhatsAppUrl(mobile, guestName, familyName) {
   return `https://wa.me/${digits}?text=${text}`;
 }
 
+function formatTicketWhatsAppUrl(mobile, guestName, familyName, tt) {
+  let digits = String(mobile || "").replace(/\D/g, "");
+  if (digits.length === 10) digits = "91" + digits;
+  if (digits.length < 10 || !tt) return null;
+  let msg = `Jay Swaminarayan 🙏\n\n🚆 *Vrindavan Yatra Train Ticket*\nPassenger: *${guestName}* (${familyName})\n`;
+  if (tt.train_number || tt.train_name) msg += `Train: *${tt.train_number} ${tt.train_name}*\n`;
+  if (tt.travel_date || tt.departure_time) msg += `Date & Time: ${tt.travel_date} ${tt.departure_time}\n`;
+  if (tt.departure_station || tt.arrival_station) msg += `Route: ${tt.departure_station} → ${tt.arrival_station}\n`;
+  if (tt.coach_number || tt.seat_number) msg += `Coach / Seat: *${tt.coach_number} / ${tt.seat_number}* (${tt.berth_type || ""})\n`;
+  if (tt.pnr) msg += `PNR: ${tt.pnr}\n`;
+  if (tt.return_train_number || tt.return_coach || tt.return_seat) {
+    msg += `\n🔁 *Return Journey*\n`;
+    if (tt.return_train_number || tt.return_train_name) msg += `Train: *${tt.return_train_number} ${tt.return_train_name}*\n`;
+    if (tt.return_date || tt.return_time) msg += `Date & Time: ${tt.return_date} ${tt.return_time}\n`;
+    if (tt.return_from || tt.return_to) msg += `Route: ${tt.return_from} → ${tt.return_to}\n`;
+    if (tt.return_coach || tt.return_seat) msg += `Coach / Seat: *${tt.return_coach} / ${tt.return_seat}* (${tt.return_berth || ""})\n`;
+    if (tt.return_pnr) msg += `PNR: ${tt.return_pnr}\n`;
+  }
+  return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
+}
+
 function statusBadge(guest) {
   if (guest.has_file) {
     return `<span class="badge badge-ok">✅ Aadhaar Uploaded</span>`;
@@ -134,6 +155,7 @@ function renderFamilies() {
                 const trainBadge = tt
                   ? `<span class="badge badge-info">🚆 ${escapeHtml(tt.train_number || tt.train_name || "Train")} ${tt.coach_number ? "• " + escapeHtml(tt.coach_number) : ""}${tt.seat_number ? "/" + escapeHtml(tt.seat_number) : ""}${tt.berth_type ? " (" + escapeHtml(tt.berth_type) + ")" : ""}</span>`
                   : "";
+                const ticketWaUrl = tt ? formatTicketWhatsAppUrl(mob, m.name, f.family_name, tt) : null;
                 return `
                   <div class="member-row">
                     <div class="member-info">
@@ -145,12 +167,19 @@ function renderFamilies() {
                       ${statusBadge(m)}
                       ${
                         m.has_file
-                          ? `<a href="/api/aadhaar/download/${m.id}" class="btn btn-primary btn-sm">⬇ Download</a>`
-                          : `<button class="btn btn-ghost btn-sm" onclick="triggerDirectUpload(${m.id})">📤 Upload</button>`
+                          ? `<a href="/api/aadhaar/download/${m.id}" class="btn btn-primary btn-sm">⬇ Download</a>
+                             <button class="btn btn-ghost btn-sm" title="Replace Aadhaar file" onclick="triggerDirectUpload(${m.id}, true)">🔄</button>
+                             <button class="btn btn-ghost btn-sm" title="Clear uploaded Aadhaar" onclick="clearGuestAadhaar(${m.id}, '${escapeHtml(m.name).replace(/'/g, "\\'")}')">🗑</button>`
+                          : `<button class="btn btn-ghost btn-sm" onclick="triggerDirectUpload(${m.id}, false)">📤 Upload</button>`
                       }
                       ${
                         isTrainFamily
                           ? `<button class="btn btn-secondary btn-sm" onclick="openTrainModal(${f.id}, ${m.id})">🚆 ${tt ? "Edit Train" : "Assign Train"}</button>`
+                          : ""
+                      }
+                      ${
+                        ticketWaUrl
+                          ? `<a href="${ticketWaUrl}" target="_blank" rel="noopener" class="btn btn-whatsapp btn-sm" title="Share train ticket on WhatsApp">📲 Ticket WA</a>`
                           : ""
                       }
                       ${
@@ -183,7 +212,11 @@ function renderFamilies() {
               <span style="font-size:0.8rem;color:var(--muted)">(${f.person_count} guests${mobText ? " • " + escapeHtml(mobText) : ""})</span>
             </div>
             <div class="family-meta">
-              ${f.coming_by ? `<span class="badge badge-info">🚆 ${escapeHtml(f.coming_by)}</span>` : ""}
+              <select class="search-input" style="padding:4px 8px;font-size:0.76rem;width:auto" onclick="event.stopPropagation()" onchange="updateFamilyTravelMode(${f.id}, this.value)" title="Travel mode (syncs with Google Sheet)">
+                <option value="" ${!f.coming_by ? "selected" : ""}>Travel: —</option>
+                <option value="Train" ${(f.coming_by || "").toLowerCase().includes("train") ? "selected" : ""}>🚆 Train</option>
+                <option value="Own Vehicle" ${(f.coming_by || "").toLowerCase().includes("own") ? "selected" : ""}>🚗 Own Vehicle</option>
+              </select>
               ${statusHtml}
               <span style="font-size:0.82rem;color:var(--muted)">${isOpen ? "▲" : "▼"}</span>
             </div>
@@ -245,10 +278,42 @@ window.removeMember = async function (guestId, guestName) {
   }
 };
 
-window.triggerDirectUpload = function (guestId) {
+window.triggerDirectUpload = function (guestId, forceDup = false) {
   state.directUploadGuestId = guestId;
+  state.directUploadForceDup = Boolean(forceDup);
   $("directUploadInput").value = "";
   $("directUploadInput").click();
+};
+
+window.clearGuestAadhaar = async function (guestId, guestName) {
+  if (!confirm(`Clear the uploaded Aadhaar file for "${guestName}"? (Guest stays in the family as Pending.)`)) {
+    return;
+  }
+  try {
+    const res = await fetch(`/api/aadhaar/${guestId}`, { method: "DELETE" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed to clear file");
+    showToast(`Cleared Aadhaar file for ${guestName}.`, "ok");
+    await loadDashboard();
+  } catch (err) {
+    showToast(err.message, "err");
+  }
+};
+
+window.updateFamilyTravelMode = async function (famId, comingBy) {
+  try {
+    const res = await fetch(`/api/families/${famId}/travel-mode`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ coming_by: comingBy }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed to update travel mode");
+    showToast(`Travel mode set to "${comingBy || "Not Set"}" & synced!`, "ok");
+    await loadDashboard();
+  } catch (err) {
+    showToast(err.message, "err");
+  }
 };
 
 $("directUploadInput").addEventListener("change", async (e) => {
@@ -258,11 +323,28 @@ $("directUploadInput").addEventListener("change", async (e) => {
   fd.append("file", file);
   fd.append("guest_id", state.directUploadGuestId);
   fd.append("auto_confirm", "true");
+  if (state.directUploadForceDup) fd.append("force_duplicate", "true");
   showToast(`Uploading ${file.name}...`);
   try {
     const res = await fetch("/api/aadhaar/upload", { method: "POST", body: fd });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Upload failed");
+    if (data.needs_confirmation && data.duplicate_warning) {
+      if (confirm(`${data.duplicate_warning}\n\nClick OK to save it anyway, or Cancel to skip.`)) {
+        await fetch("/api/aadhaar/confirm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            pending_file_id: data.pending_file_id,
+            guest_id: state.directUploadGuestId,
+            extracted: data.extracted,
+          }),
+        });
+        showToast("Saved Aadhaar!", "ok");
+      }
+      await loadDashboard();
+      return;
+    }
     showToast(`Saved Aadhaar for ${data.saved_info.guest_name}!`, "ok");
     await loadDashboard();
   } catch (err) {
@@ -432,6 +514,7 @@ async function handleBatchUpload(files) {
         itemEl.className = "upload-item needs-confirm";
         itemEl.innerHTML = `
           <div><strong>⚠️ Confirm Guest for ${escapeHtml(file.name)}</strong></div>
+          ${data.duplicate_warning ? `<div style="font-size:0.8rem;color:#b91c1c;font-weight:700;margin-top:4px">${escapeHtml(data.duplicate_warning)}</div>` : ""}
           <div style="font-size:0.78rem;margin-top:2px">
             Extracted Name: <strong>${escapeHtml(ext.full_name || "Unknown")}</strong>
             ${ext.aadhaar_last4 ? ` • Last 4: ${escapeHtml(ext.aadhaar_last4)}` : ""}
@@ -612,6 +695,16 @@ window.openTrainModal = function (famId, guestId) {
   $("ttSeat").value = tt.seat_number || "";
   $("ttBerth").value = tt.berth_type || "";
   $("ttPnr").value = tt.pnr || "";
+  $("ttRetTrainNo").value = tt.return_train_number || "";
+  $("ttRetTrainName").value = tt.return_train_name || "";
+  $("ttRetDate").value = tt.return_date || "";
+  $("ttRetTime").value = tt.return_time || "";
+  $("ttRetFrom").value = tt.return_from || "";
+  $("ttRetTo").value = tt.return_to || "";
+  $("ttRetCoach").value = tt.return_coach || "";
+  $("ttRetSeat").value = tt.return_seat || "";
+  $("ttRetBerth").value = tt.return_berth || "";
+  $("ttRetPnr").value = tt.return_pnr || "";
   $("ttApplyFamily").checked = false;
 
   $("trainModal").classList.remove("hidden");
@@ -634,6 +727,16 @@ $("trainForm").addEventListener("submit", async (e) => {
     seat_number: $("ttSeat").value.trim(),
     berth_type: $("ttBerth").value,
     pnr: $("ttPnr").value.trim(),
+    return_train_number: $("ttRetTrainNo").value.trim(),
+    return_train_name: $("ttRetTrainName").value.trim(),
+    return_date: $("ttRetDate").value.trim(),
+    return_time: $("ttRetTime").value.trim(),
+    return_from: $("ttRetFrom").value.trim(),
+    return_to: $("ttRetTo").value.trim(),
+    return_coach: $("ttRetCoach").value.trim(),
+    return_seat: $("ttRetSeat").value.trim(),
+    return_berth: $("ttRetBerth").value,
+    return_pnr: $("ttRetPnr").value.trim(),
     apply_common_to_family: $("ttApplyFamily").checked,
   };
   try {
@@ -763,6 +866,30 @@ $("zipBtn").addEventListener("click", () => {
     return;
   }
   window.location.href = "/api/aadhaar/download-all-zip";
+});
+
+$("rescanOcrBtn").addEventListener("click", async () => {
+  const btn = $("rescanOcrBtn");
+  btn.disabled = true;
+  btn.textContent = "✨ Scanning...";
+  try {
+    const res = await fetch("/api/aadhaar/rescan-missing", { method: "POST" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Re-scan failed");
+    if (data.total_missing === 0) {
+      showToast("All uploaded Aadhaar cards already have OCR details!", "ok");
+    } else if (data.quota_hit) {
+      showToast(`Updated ${data.updated}. Gemini daily quota reached (${data.remaining} remaining).`, "err");
+    } else {
+      showToast(`Re-scanned & updated ${data.updated} Aadhaar card(s)!`, "ok");
+    }
+    await loadDashboard();
+  } catch (err) {
+    showToast(err.message, "err");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "✨ Re-Scan OCR";
+  }
 });
 
 // Add New Family / Individual Modal

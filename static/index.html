@@ -29,6 +29,9 @@
           <button id="syncBtn" class="btn btn-secondary" title="Pull latest rows from Google Sheet">
             ↻ Sync Sheet
           </button>
+          <button id="rescanOcrBtn" class="btn btn-ghost" title="Re-scan uploaded Aadhaar cards missing OCR details">
+            ✨ Re-Scan OCR
+          </button>
           <a id="openSheetLink" href="#" target="_blank" rel="noopener" class="btn btn-ghost">
             ↗ Google Sheet
           </a>
@@ -260,6 +263,57 @@
           <div>
             <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">PNR (Optional)</label>
             <input type="text" id="ttPnr" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="10-digit PNR" />
+          </div>
+          <div style="grid-column:1 / -1;border-top:1px dashed var(--border);padding-top:10px;margin-top:4px">
+            <strong style="font-size:0.86rem;color:var(--indigo)">🔁 Return Journey (Optional)</strong>
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Return Train No</label>
+            <input type="text" id="ttRetTrainNo" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="e.g. 12916" />
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Return Train Name</label>
+            <input type="text" id="ttRetTrainName" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="e.g. Ashram Express" />
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Return Date</label>
+            <input type="date" id="ttRetDate" class="search-input" style="padding:8px 10px;font-size:0.86rem" />
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Return Time</label>
+            <input type="time" id="ttRetTime" class="search-input" style="padding:8px 10px;font-size:0.86rem" />
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Return From</label>
+            <input type="text" id="ttRetFrom" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="e.g. Mathura Jn (MTJ)" />
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Return To</label>
+            <input type="text" id="ttRetTo" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="e.g. Ahmedabad (ADI)" />
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Return Coach</label>
+            <input type="text" id="ttRetCoach" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="e.g. B2" />
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Return Seat</label>
+            <input type="text" id="ttRetSeat" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="e.g. 45" />
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Return Berth</label>
+            <select id="ttRetBerth" class="search-input" style="padding:8px 10px;font-size:0.86rem">
+              <option value="">Select Berth</option>
+              <option value="Lower">Lower</option>
+              <option value="Middle">Middle</option>
+              <option value="Upper">Upper</option>
+              <option value="Side Lower">Side Lower</option>
+              <option value="Side Upper">Side Upper</option>
+              <option value="Chair Car">Chair Car</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Return PNR</label>
+            <input type="text" id="ttRetPnr" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="10-digit PNR" />
           </div>
           <div style="grid-column:1 / -1;display:flex;align-items:center;gap:8px;margin-top:4px">
             <input type="checkbox" id="ttApplyFamily" />

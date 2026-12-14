@@ -347,6 +347,9 @@ def sync_train_tickets_tab(families: List[Dict[str, Any]]) -> Dict[str, Any]:
                 "Seat No",
                 "Berth",
                 "PNR",
+                "Return Train",
+                "Return Date/Time",
+                "Return Coach/Seat/Berth",
             ]
         ]
 
@@ -358,6 +361,9 @@ def sync_train_tickets_tab(families: List[Dict[str, Any]]) -> Dict[str, Any]:
                 if not tt:
                     continue
                 display_name = (m.get("aadhaar_extracted_name") or m.get("name") or "").strip()
+                ret_train = f"{tt.get('return_train_number', '')} {tt.get('return_train_name', '')}".strip()
+                ret_dt = f"{tt.get('return_date', '')} {tt.get('return_time', '')}".strip()
+                ret_seat = f"{tt.get('return_coach', '')} / {tt.get('return_seat', '')} ({tt.get('return_berth', '')})".strip(" /()")
                 rows_out.append(
                     [
                         fam.get("group_no") or str(fam.get("sheet_row", "")),
@@ -373,6 +379,9 @@ def sync_train_tickets_tab(families: List[Dict[str, Any]]) -> Dict[str, Any]:
                         tt.get("seat_number", ""),
                         tt.get("berth_type", ""),
                         tt.get("pnr", ""),
+                        ret_train,
+                        ret_dt,
+                        ret_seat,
                     ]
                 )
 
@@ -477,3 +486,24 @@ def append_family_to_sheet(
         return {"synced_to_sheet": True, "sheet_row": next_row}
     except Exception as exc:
         return {"synced_to_sheet": False, "sheet_row": None, "error": str(exc)}
+
+
+def update_sheet_travel_mode(sheet_row: int, coming_by: str) -> Dict[str, Any]:
+    """
+    Updates Column I ('Coming By') in Sheet 1 of the Google Sheet.
+    """
+    if not GOOGLE_SERVICE_ACCOUNT_JSON:
+        return {"synced_to_sheet": False, "mode": "read_only"}
+    try:
+        client = _get_gspread_client()
+        sh = client.open_by_key(GOOGLE_SHEET_ID)
+        ws = sh.get_worksheet(0)
+        if GOOGLE_SHEET_GID and GOOGLE_SHEET_GID != "0":
+            for w in sh.worksheets():
+                if str(w.id) == GOOGLE_SHEET_GID:
+                    ws = w
+                    break
+        ws.update(range_name=f"I{sheet_row}", values=[[coming_by]])
+        return {"synced_to_sheet": True, "sheet_row": sheet_row, "coming_by": coming_by}
+    except Exception as exc:
+        return {"synced_to_sheet": False, "error": str(exc)}

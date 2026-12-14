@@ -23,12 +23,15 @@ from app.config import (
 )
 from app.database import (
     add_guest_to_family,
+    clear_guest_aadhaar,
     confirm_pending_file,
     create_new_family,
+    find_duplicate_aadhaar,
     get_aadhaar_file_by_guest,
     get_all_families_with_guests,
     get_all_guests_flat,
     get_all_uploaded_files,
+    get_missing_ocr_guests,
     get_stats,
     init_db,
     log_sync,
@@ -36,6 +39,8 @@ from app.database import (
     save_aadhaar_for_guest,
     save_pending_file,
     save_train_ticket,
+    update_family_travel_mode,
+    update_guest_ocr_fields,
     upsert_sheet_data,
 )
 from app.sheets_sync import (
@@ -46,6 +51,7 @@ from app.sheets_sync import (
     sync_train_tickets_tab,
     sync_verified_list_tab,
     update_sheet_aadhaar_status,
+    update_sheet_travel_mode,
 )
 
 
@@ -147,7 +153,32 @@ class TrainTicketRequest(BaseModel):
     seat_number: str = ""
     berth_type: str = ""
     pnr: str = ""
+    return_train_number: str = ""
+    return_train_name: str = ""
+    return_date: str = ""
+    return_time: str = ""
+    return_from: str = ""
+    return_to: str = ""
+    return_coach: str = ""
+    return_seat: str = ""
+    return_berth: str = ""
+    return_pnr: str = ""
     apply_common_to_family: bool = False
+
+
+class TravelModeRequest(BaseModel):
+    coming_by: str = ""
+
+
+@app.put("/api/families/{family_id}/travel-mode")
+def api_update_travel_mode(family_id: int, req: TravelModeRequest):
+    try:
+        res = update_family_travel_mode(family_id, req.coming_by)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+    sheet_res = update_sheet_travel_mode(res["sheet_row"], res["coming_by"])
+    return {"ok": True, "updated": res, "sheet_sync": sheet_res}
 
 
 @app.put("/api/guests/{guest_id}/train")
@@ -372,6 +403,7 @@ async def upload_aadhaar(
     file: UploadFile = File(...),
     guest_id: Optional[int] = Form(None),
     auto_confirm: bool = Form(True),
+    force_duplicate: bool = Form(False),
 ):
     file_bytes = await file.read()
     if not file_bytes:
@@ -382,6 +414,40 @@ async def upload_aadhaar(
 
     # Extract details via Gemini Vision (or filename fallback)
     extracted = extract_aadhaar_details(file_bytes, content_type, filename)
+
+    dup = None
+    if not force_duplicate:
+        dup = find_duplicate_aadhaar(
+            extracted.get("aadhaar_last4", ""),
+            extracted.get("full_name", ""),
+            exclude_guest_id=guest_id,
+        )
+
+    if dup:
+        pending_file_id = save_pending_file(filename, content_type, file_bytes)
+        guests = get_all_guests_flat()
+        match_res = match_guest(extracted, guests)
+        if guest_id is not None:
+            target = next((g for g in guests if g["id"] == guest_id), None)
+            if target:
+                match_res["candidates"] = [
+                    {
+                        "guest_id": target["id"],
+                        "guest_name": target["name"],
+                        "family_id": target["family_id"],
+                        "family_name": target["family_name"],
+                        "score": 100,
+                    }
+                ] + [c for c in match_res["candidates"] if c["guest_id"] != guest_id][:4]
+        return {
+            "saved": False,
+            "needs_confirmation": True,
+            "duplicate_warning": f"Duplicate Aadhaar detected! Already uploaded for {dup.get('aadhaar_extracted_name') or dup['name']} ({dup['family_name']}, XXXX-{dup['aadhaar_last4']}).",
+            "pending_file_id": pending_file_id,
+            "filename": filename,
+            "extracted": extracted,
+            "match": match_res,
+        }
 
     # Case 1: Explicit guest_id provided
     if guest_id is not None:
@@ -464,6 +530,51 @@ def confirm_aadhaar(req: ConfirmUploadRequest):
         },
         "sheet_sync": sheet_res,
         "stats": get_stats(),
+    }
+
+
+@app.delete("/api/aadhaar/{guest_id}")
+def api_clear_aadhaar(guest_id: int):
+    try:
+        res = clear_guest_aadhaar(guest_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+    sheet_res = _sync_family_and_verified_tab(
+        res["family_id"],
+        res["sheet_row"],
+        res["received_in_family"],
+        res["total_in_family"],
+    )
+    return {"ok": True, "cleared": res, "sheet_sync": sheet_res, "stats": get_stats()}
+
+
+@app.post("/api/aadhaar/rescan-missing")
+def api_rescan_missing_ocr():
+    missing = get_missing_ocr_guests()
+    updated = 0
+    quota_hit = False
+    for g in missing:
+        res = extract_aadhaar_details(
+            g["file_data"], g["content_type"] or "image/jpeg", g["original_filename"]
+        )
+        if res.get("ocr_used", "").startswith("gemini_vision"):
+            if res.get("full_name") or res.get("aadhaar_last4"):
+                update_guest_ocr_fields(g["id"], res)
+                updated += 1
+        elif "429" in str(res.get("note", "")) or "RESOURCE_EXHAUSTED" in str(res.get("note", "")):
+            quota_hit = True
+            break
+
+    if updated > 0:
+        sync_verified_list_tab(get_all_families_with_guests())
+
+    return {
+        "ok": True,
+        "total_missing": len(missing),
+        "updated": updated,
+        "remaining": len(missing) - updated,
+        "quota_hit": quota_hit,
     }
 
 

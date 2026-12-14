@@ -211,6 +211,27 @@ def init_db() -> None:
             )
         _exec(conn, "UPDATE guests SET aadhaar_status = 'pending' WHERE aadhaar_status = 'sheet_only'")
 
+        return_cols = [
+            "return_train_number",
+            "return_train_name",
+            "return_date",
+            "return_time",
+            "return_from",
+            "return_to",
+            "return_coach",
+            "return_seat",
+            "return_berth",
+            "return_pnr",
+        ]
+        if IS_POSTGRES:
+            for col in return_cols:
+                conn.execute(f"ALTER TABLE train_tickets ADD COLUMN IF NOT EXISTS {col} TEXT DEFAULT ''")
+        else:
+            existing_cols = {r[1] for r in conn.execute("PRAGMA table_info(train_tickets)").fetchall()}
+            for col in return_cols:
+                if col not in existing_cols:
+                    conn.execute(f"ALTER TABLE train_tickets ADD COLUMN {col} TEXT DEFAULT ''")
+
 
 def log_sync(action: str, status: str, details: str = "") -> None:
     with get_conn() as conn:
@@ -386,7 +407,10 @@ def get_all_families_with_guests() -> List[Dict[str, Any]]:
             SELECT g.*, af.original_filename, af.content_type, af.file_size,
                    tt.train_number, tt.train_name, tt.travel_date, tt.departure_time,
                    tt.departure_station, tt.arrival_station, tt.coach_number,
-                   tt.seat_number, tt.berth_type, tt.pnr
+                   tt.seat_number, tt.berth_type, tt.pnr,
+                   tt.return_train_number, tt.return_train_name, tt.return_date, tt.return_time,
+                   tt.return_from, tt.return_to, tt.return_coach,
+                   tt.return_seat, tt.return_berth, tt.return_pnr
             FROM guests g
             LEFT JOIN aadhaar_files af ON af.id = g.aadhaar_file_id
             LEFT JOIN train_tickets tt ON tt.guest_id = g.id
@@ -409,6 +433,16 @@ def get_all_families_with_guests() -> List[Dict[str, Any]]:
             "seat_number": gd.pop("seat_number", "") or "",
             "berth_type": gd.pop("berth_type", "") or "",
             "pnr": gd.pop("pnr", "") or "",
+            "return_train_number": gd.pop("return_train_number", "") or "",
+            "return_train_name": gd.pop("return_train_name", "") or "",
+            "return_date": gd.pop("return_date", "") or "",
+            "return_time": gd.pop("return_time", "") or "",
+            "return_from": gd.pop("return_from", "") or "",
+            "return_to": gd.pop("return_to", "") or "",
+            "return_coach": gd.pop("return_coach", "") or "",
+            "return_seat": gd.pop("return_seat", "") or "",
+            "return_berth": gd.pop("return_berth", "") or "",
+            "return_pnr": gd.pop("return_pnr", "") or "",
         }
         gd["train_ticket"] = train_fields if any(train_fields.values()) else None
         guests_by_fam.setdefault(gd["family_id"], []).append(gd)
@@ -773,7 +807,10 @@ def _upsert_single_train(conn, guest_id: int, data: Dict[str, str], now: str) ->
             UPDATE train_tickets
             SET train_number = ?, train_name = ?, travel_date = ?, departure_time = ?,
                 departure_station = ?, arrival_station = ?, coach_number = ?,
-                seat_number = ?, berth_type = ?, pnr = ?, updated_at = ?
+                seat_number = ?, berth_type = ?, pnr = ?,
+                return_train_number = ?, return_train_name = ?, return_date = ?, return_time = ?,
+                return_from = ?, return_to = ?, return_coach = ?,
+                return_seat = ?, return_berth = ?, return_pnr = ?, updated_at = ?
             WHERE guest_id = ?
             """,
             (
@@ -787,6 +824,16 @@ def _upsert_single_train(conn, guest_id: int, data: Dict[str, str], now: str) ->
                 data["seat_number"],
                 data["berth_type"],
                 data["pnr"],
+                data["return_train_number"],
+                data["return_train_name"],
+                data["return_date"],
+                data["return_time"],
+                data["return_from"],
+                data["return_to"],
+                data["return_coach"],
+                data["return_seat"],
+                data["return_berth"],
+                data["return_pnr"],
                 now,
                 guest_id,
             ),
@@ -798,8 +845,11 @@ def _upsert_single_train(conn, guest_id: int, data: Dict[str, str], now: str) ->
             INSERT INTO train_tickets (
                 guest_id, train_number, train_name, travel_date, departure_time,
                 departure_station, arrival_station, coach_number, seat_number,
-                berth_type, pnr, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                berth_type, pnr,
+                return_train_number, return_train_name, return_date, return_time,
+                return_from, return_to, return_coach, return_seat, return_berth, return_pnr,
+                updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 guest_id,
@@ -813,6 +863,16 @@ def _upsert_single_train(conn, guest_id: int, data: Dict[str, str], now: str) ->
                 data["seat_number"],
                 data["berth_type"],
                 data["pnr"],
+                data["return_train_number"],
+                data["return_train_name"],
+                data["return_date"],
+                data["return_time"],
+                data["return_from"],
+                data["return_to"],
+                data["return_coach"],
+                data["return_seat"],
+                data["return_berth"],
+                data["return_pnr"],
                 now,
             ),
         )
@@ -835,6 +895,16 @@ def save_train_ticket(
         "seat_number": (ticket.get("seat_number") or "").strip(),
         "berth_type": (ticket.get("berth_type") or "").strip(),
         "pnr": (ticket.get("pnr") or "").strip(),
+        "return_train_number": (ticket.get("return_train_number") or "").strip(),
+        "return_train_name": (ticket.get("return_train_name") or "").strip(),
+        "return_date": (ticket.get("return_date") or "").strip(),
+        "return_time": (ticket.get("return_time") or "").strip(),
+        "return_from": (ticket.get("return_from") or "").strip(),
+        "return_to": (ticket.get("return_to") or "").strip(),
+        "return_coach": (ticket.get("return_coach") or "").strip().upper(),
+        "return_seat": (ticket.get("return_seat") or "").strip(),
+        "return_berth": (ticket.get("return_berth") or "").strip(),
+        "return_pnr": (ticket.get("return_pnr") or "").strip(),
     }
 
     with get_conn() as conn:
@@ -868,11 +938,15 @@ def save_train_ticket(
             for sib in siblings:
                 sib_id = sib["id"]
                 existing_sib = _exec(
-                    conn, "SELECT seat_number, berth_type FROM train_tickets WHERE guest_id = ?", (sib_id,)
+                    conn,
+                    "SELECT seat_number, berth_type, return_seat, return_berth FROM train_tickets WHERE guest_id = ?",
+                    (sib_id,),
                 ).fetchone()
                 sib_data = dict(clean)
                 sib_data["seat_number"] = existing_sib["seat_number"] if existing_sib else ""
                 sib_data["berth_type"] = existing_sib["berth_type"] if existing_sib else ""
+                sib_data["return_seat"] = existing_sib["return_seat"] if existing_sib else ""
+                sib_data["return_berth"] = existing_sib["return_berth"] if existing_sib else ""
                 _upsert_single_train(conn, sib_id, sib_data, now)
                 updated_count += 1
 
@@ -988,4 +1062,147 @@ def create_new_family(
             "sheet_row": sheet_row,
             "person_count": person_count,
             "guests": created_guests,
+        }
+
+
+def find_duplicate_aadhaar(
+    last4: str, extracted_name: str, exclude_guest_id: Optional[int] = None
+) -> Optional[Dict[str, Any]]:
+    clean_last4 = (last4 or "").strip()
+    if len(clean_last4) != 4:
+        return None
+    with get_conn() as conn:
+        rows = _exec(
+            conn,
+            """
+            SELECT g.id, g.name, g.aadhaar_extracted_name, g.aadhaar_last4, f.family_name
+            FROM guests g
+            JOIN families f ON f.id = g.family_id
+            WHERE g.aadhaar_last4 = ? AND g.aadhaar_file_id IS NOT NULL
+            """,
+            (clean_last4,),
+        ).fetchall()
+    for r in rows:
+        d = dict(r)
+        if exclude_guest_id and d["id"] == exclude_guest_id:
+            continue
+        existing_name = (d.get("aadhaar_extracted_name") or d.get("name") or "").lower().strip()
+        cand_name = (extracted_name or "").lower().strip()
+        if not cand_name or not existing_name:
+            return d
+        # Same first word or strong overlap with same last 4 digits
+        if cand_name.split()[0] == existing_name.split()[0] or cand_name == existing_name:
+            return d
+    return None
+
+
+def clear_guest_aadhaar(guest_id: int) -> Dict[str, Any]:
+    now = _now_iso()
+    with get_conn() as conn:
+        guest = _exec(conn, "SELECT * FROM guests WHERE id = ?", (guest_id,)).fetchone()
+        if not guest:
+            raise ValueError(f"Guest {guest_id} not found")
+
+        fam_id = guest["family_id"]
+        file_id = guest["aadhaar_file_id"]
+        _exec(
+            conn,
+            """
+            UPDATE guests
+            SET aadhaar_status = 'pending',
+                aadhaar_last4 = '',
+                aadhaar_extracted_name = '',
+                aadhaar_dob = '',
+                aadhaar_gender = '',
+                aadhaar_file_id = NULL,
+                uploaded_at = ''
+            WHERE id = ?
+            """,
+            (guest_id,),
+        )
+        if file_id:
+            _exec(conn, "DELETE FROM aadhaar_files WHERE id = ?", (file_id,))
+
+        fam = _exec(conn, "SELECT * FROM families WHERE id = ?", (fam_id,)).fetchone()
+        members = _exec(conn, "SELECT * FROM guests WHERE family_id = ?", (fam_id,)).fetchall()
+        received_in_fam = sum(
+            1 for m in members if m["aadhaar_status"] in ("received", "sheet_only")
+        )
+        _exec(
+            conn,
+            "UPDATE families SET sheet_aadhar_received = ?, updated_at = ? WHERE id = ?",
+            ("Yes" if received_in_fam >= len(members) and len(members) > 0 else "No", now, fam_id),
+        )
+        return {
+            "guest_id": guest_id,
+            "guest_name": guest["name"],
+            "family_id": fam_id,
+            "family_name": fam["family_name"],
+            "sheet_row": fam["sheet_row"],
+            "received_in_family": received_in_fam,
+            "total_in_family": len(members),
+        }
+
+
+def get_missing_ocr_guests() -> List[Dict[str, Any]]:
+    with get_conn() as conn:
+        rows = _exec(
+            conn,
+            """
+            SELECT g.id, g.name, g.aadhaar_extracted_name, g.aadhaar_last4,
+                   af.original_filename, af.content_type, af.file_data
+            FROM guests g
+            JOIN aadhaar_files af ON af.id = g.aadhaar_file_id
+            WHERE (g.aadhaar_last4 = '' OR g.aadhaar_last4 IS NULL)
+               OR (g.aadhaar_extracted_name = '' OR g.aadhaar_extracted_name IS NULL)
+            ORDER BY g.id ASC
+            """,
+        ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["file_data"] = bytes(d["file_data"])
+        out.append(d)
+    return out
+
+
+def update_guest_ocr_fields(guest_id: int, extracted: Dict[str, Any]) -> None:
+    with get_conn() as conn:
+        _exec(
+            conn,
+            """
+            UPDATE guests
+            SET aadhaar_extracted_name = ?,
+                aadhaar_last4 = ?,
+                aadhaar_dob = ?,
+                aadhaar_gender = ?
+            WHERE id = ?
+            """,
+            (
+                (extracted.get("full_name") or "").strip(),
+                (extracted.get("aadhaar_last4") or "")[:4],
+                extracted.get("dob") or "",
+                extracted.get("gender") or "",
+                guest_id,
+            ),
+        )
+
+
+def update_family_travel_mode(family_id: int, coming_by: str) -> Dict[str, Any]:
+    now = _now_iso()
+    clean_mode = coming_by.strip()
+    with get_conn() as conn:
+        fam = _exec(conn, "SELECT * FROM families WHERE id = ?", (family_id,)).fetchone()
+        if not fam:
+            raise ValueError(f"Family {family_id} not found")
+        _exec(
+            conn,
+            "UPDATE families SET coming_by = ?, updated_at = ? WHERE id = ?",
+            (clean_mode, now, family_id),
+        )
+        return {
+            "family_id": family_id,
+            "family_name": fam["family_name"],
+            "sheet_row": fam["sheet_row"],
+            "coming_by": clean_mode,
         }
