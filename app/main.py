@@ -451,7 +451,13 @@ async def upload_aadhaar(
 
     # Case 1: Explicit guest_id provided
     if guest_id is not None:
-        saved = save_aadhaar_for_guest(guest_id, filename, content_type, file_bytes, extracted)
+        try:
+            saved = save_aadhaar_for_guest(guest_id, filename, content_type, file_bytes, extracted)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=404,
+                detail=f"{exc}. The guest list was recently synced — please refresh and try again.",
+            )
         sheet_res = _sync_family_and_verified_tab(
             saved["family_id"],
             saved["sheet_row"],

@@ -327,8 +327,13 @@ $("directUploadInput").addEventListener("change", async (e) => {
   showToast(`Uploading ${file.name}...`);
   try {
     const res = await fetch("/api/aadhaar/upload", { method: "POST", body: fd });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Upload failed");
+    const rawText = await res.text();
+    let data = {};
+    try { data = JSON.parse(rawText); } catch { data = { detail: rawText || `Server error (${res.status})` }; }
+    if (!res.ok) {
+      if (res.status === 404) await loadDashboard();
+      throw new Error(data.detail || "Upload failed");
+    }
     if (data.needs_confirmation && data.duplicate_warning) {
       if (confirm(`${data.duplicate_warning}\n\nClick OK to save it anyway, or Cancel to skip.`)) {
         await fetch("/api/aadhaar/confirm", {
