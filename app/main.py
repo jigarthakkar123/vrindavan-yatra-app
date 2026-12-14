@@ -673,7 +673,7 @@ def get_seniors_report(min_age: int = Query(60, ge=1, le=120), format: str = Que
                         else "",
                     }
                 )
-    seniors.sort(key=lambda x: x["age"], reverse=True)
+    seniors.sort(key=lambda x: (x["family_name"].lower(), -x["age"]))
 
     if format == "csv":
         out = io.StringIO()

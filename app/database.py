@@ -400,7 +400,7 @@ def upsert_sheet_data(parsed_families: List[Dict[str, Any]]) -> Dict[str, int]:
 
 def get_all_families_with_guests() -> List[Dict[str, Any]]:
     with get_conn() as conn:
-        fam_rows = _exec(conn, "SELECT * FROM families ORDER BY sheet_row ASC").fetchall()
+        fam_rows = _exec(conn, "SELECT * FROM families ORDER BY LOWER(family_name) ASC, sheet_row ASC").fetchall()
         guest_rows = _exec(
             conn,
             """
@@ -473,7 +473,7 @@ def get_all_guests_flat() -> List[Dict[str, Any]]:
             FROM guests g
             JOIN families f ON f.id = g.family_id
             LEFT JOIN aadhaar_files af ON af.id = g.aadhaar_file_id
-            ORDER BY f.sheet_row ASC, g.member_index ASC
+            ORDER BY LOWER(f.family_name) ASC, g.member_index ASC
             """,
         ).fetchall()
     out = []
