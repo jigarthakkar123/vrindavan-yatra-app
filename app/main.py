@@ -4,6 +4,7 @@ import mimetypes
 import re
 import zipfile
 from contextlib import asynccontextmanager
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -625,6 +626,93 @@ def download_all_zip():
         media_type="application/zip",
         headers={"Content-Disposition": 'attachment; filename="Vrindavan_Yatra_Aadhaar_Cards.zip"'},
     )
+
+
+def _compute_age(dob_str: str, ref_date: date = date(2027, 3, 8)) -> Optional[int]:
+    s = (dob_str or "").strip()
+    if not s:
+        return None
+    if re.fullmatch(r"\d{4}", s):
+        return ref_date.year - int(s)
+    for fmt in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%d.%m.%Y", "%m/%d/%Y"):
+        try:
+            d = datetime.strptime(s, fmt).date()
+            return ref_date.year - d.year - ((ref_date.month, ref_date.day) < (d.month, d.day))
+        except ValueError:
+            continue
+    m = re.search(r"\b(19\d{2}|20\d{2})\b", s)
+    if m:
+        return ref_date.year - int(m.group(1))
+    return None
+
+
+@app.get("/api/reports/seniors")
+def get_seniors_report(min_age: int = Query(60, ge=1, le=120), format: str = Query("json")):
+    families = get_all_families_with_guests()
+    seniors = []
+    for fam in families:
+        fam_mob = (fam.get("mobiles") or [""])[0]
+        for m in fam.get("members", []):
+            age = _compute_age(m.get("aadhaar_dob", ""))
+            if age is not None and age >= min_age:
+                tt = m.get("train_ticket") or {}
+                seniors.append(
+                    {
+                        "guest_id": m["id"],
+                        "guest_name": m.get("aadhaar_extracted_name") or m["name"],
+                        "age": age,
+                        "dob": m.get("aadhaar_dob", ""),
+                        "gender": m.get("aadhaar_gender", ""),
+                        "group_no": fam.get("group_no") or str(fam.get("sheet_row", "")),
+                        "family_name": fam.get("family_name", ""),
+                        "mobile": m.get("mobile") or fam_mob,
+                        "coming_by": fam.get("coming_by", ""),
+                        "aadhaar_last4": m.get("aadhaar_last4", ""),
+                        "berth_info": f"{tt.get('coach_number', '')}/{tt.get('seat_number', '')} ({tt.get('berth_type', '')})".strip("/ ()")
+                        if tt
+                        else "",
+                    }
+                )
+    seniors.sort(key=lambda x: x["age"], reverse=True)
+
+    if format == "csv":
+        out = io.StringIO()
+        writer = csv.writer(out)
+        writer.writerow(
+            [
+                "Group No",
+                "Family Name",
+                "Passenger Name",
+                "Age (on 8 Mar 2027)",
+                "DOB",
+                "Gender",
+                "Mobile",
+                "Coming By",
+                "Coach / Seat / Berth",
+            ]
+        )
+        for s in seniors:
+            writer.writerow(
+                [
+                    s["group_no"],
+                    s["family_name"],
+                    s["guest_name"],
+                    s["age"],
+                    s["dob"],
+                    s["gender"],
+                    s["mobile"],
+                    s["coming_by"],
+                    s["berth_info"],
+                ]
+            )
+        out.seek(0)
+        return Response(
+            content=out.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="vrindavan_senior_citizens.csv"'},
+        )
+
+    return {"min_age": min_age, "count": len(seniors), "items": seniors}
 
 
 def _build_report_rows(kind: str):

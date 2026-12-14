@@ -673,6 +673,55 @@ async function openReport(kind) {
 $("btnReceivedReport").addEventListener("click", () => openReport("received"));
 $("btnPendingReport").addEventListener("click", () => openReport("pending"));
 $("btnMasterReport").addEventListener("click", () => openReport("all"));
+$("btnSeniorsReport").addEventListener("click", async () => {
+  const modal = $("reportModal");
+  $("trainFilterSelect").classList.add("hidden");
+  $("modalTitle").textContent = "👴 Senior Citizens Report (Age 60+ on 8th March 2027)";
+  $("modalSubtitle").textContent = "Loading...";
+  $("modalCsvBtn").href = "/api/reports/seniors?min_age=60&format=csv";
+  $("modalTableHead").innerHTML = `
+    <tr>
+      <th>#</th>
+      <th>Passenger Name</th>
+      <th>Age</th>
+      <th>DOB</th>
+      <th>Gender</th>
+      <th>Family</th>
+      <th>Mobile</th>
+      <th>Travel / Berth</th>
+    </tr>
+  `;
+  $("modalTableBody").innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px">Loading senior citizens...</td></tr>`;
+  modal.classList.remove("hidden");
+  try {
+    const res = await fetch("/api/reports/seniors?min_age=60");
+    const data = await res.json();
+    const items = data.items || [];
+    $("modalSubtitle").textContent = `Total ${data.count} Senior Citizen(s) (60+ yrs as of 8 Mar 2027)`;
+    if (!items.length) {
+      $("modalTableBody").innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px">No guests aged 60+ found in uploaded Aadhaar DOBs yet.</td></tr>`;
+      return;
+    }
+    $("modalTableBody").innerHTML = items
+      .map(
+        (s, idx) => `
+          <tr>
+            <td>${idx + 1}</td>
+            <td><strong>${escapeHtml(s.guest_name)}</strong></td>
+            <td><strong>${s.age} yrs</strong></td>
+            <td>${escapeHtml(s.dob || "—")}</td>
+            <td>${escapeHtml(s.gender || "—")}</td>
+            <td>#${escapeHtml(s.group_no)} ${escapeHtml(s.family_name)}</td>
+            <td>${escapeHtml(s.mobile || "—")}</td>
+            <td>${escapeHtml(s.coming_by || "—")}${s.berth_info ? ` • ${escapeHtml(s.berth_info)}` : ""}</td>
+          </tr>
+        `
+      )
+      .join("");
+  } catch (err) {
+    showToast("Failed to load senior citizens report: " + err.message, "err");
+  }
+});
 $("modalPrintBtn").addEventListener("click", () => window.print());
 $("modalCloseBtn").addEventListener("click", () => $("reportModal").classList.add("hidden"));
 $("modalBackdrop").addEventListener("click", () => $("reportModal").classList.add("hidden"));
