@@ -765,5 +765,42 @@ $("zipBtn").addEventListener("click", () => {
   window.location.href = "/api/aadhaar/download-all-zip";
 });
 
+// Add New Family / Individual Modal
+$("btnAddFamily").addEventListener("click", () => {
+  $("addFamilyForm").reset();
+  $("nfPersons").value = "1";
+  $("addFamilyModal").classList.remove("hidden");
+  $("nfName").focus();
+});
+$("addFamilyCloseBtn").addEventListener("click", () => $("addFamilyModal").classList.add("hidden"));
+$("addFamilyBackdrop").addEventListener("click", () => $("addFamilyModal").classList.add("hidden"));
+
+$("addFamilyForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const payload = {
+    family_name: $("nfName").value.trim(),
+    person_count: Math.max(1, Number($("nfPersons").value) || 1),
+    coming_by: $("nfComingBy").value,
+    mobiles: $("nfMobiles").value.trim(),
+    member_names: $("nfMembers").value.trim(),
+    remarks: $("nfRemarks").value.trim(),
+  };
+  try {
+    const res = await fetch("/api/families", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed to add group");
+    showToast(`Added ${data.family.family_name} & synced to Google Sheet!`, "ok");
+    state.expandedFamilies.add(data.family.family_id);
+    $("addFamilyModal").classList.add("hidden");
+    await loadDashboard();
+  } catch (err) {
+    showToast(err.message, "err");
+  }
+});
+
 // Initial load
 loadDashboard();

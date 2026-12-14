@@ -141,7 +141,10 @@
     <!-- Family Directory -->
     <section class="directory-section">
       <div class="directory-header">
-        <h2>👨‍👩‍👧‍👦 Family &amp; Guest Directory</h2>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <h2>👨‍👩‍👧‍👦 Family &amp; Guest Directory</h2>
+          <button id="btnAddFamily" class="btn btn-primary btn-sm">+ Add New Group / Individual</button>
+        </div>
         <div class="filter-tabs">
           <button class="tab-btn active" data-filter="all">All</button>
           <button class="tab-btn" data-filter="pending">Pending</button>
@@ -266,6 +269,55 @@
           </div>
           <div style="grid-column:1 / -1;display:flex;justify-content:flex-end;gap:8px;margin-top:8px">
             <button type="submit" class="btn btn-primary">💾 Save Train Ticket &amp; Sync Sheet</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add New Family / Individual Modal -->
+  <div id="addFamilyModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="addFamilyBackdrop"></div>
+    <div class="modal-content" style="max-width:560px">
+      <div class="modal-header">
+        <div>
+          <h3>➕ Add New Family / Individual</h3>
+          <p class="modal-sub">Adds to the app and appends directly to your Google Sheet</p>
+        </div>
+        <button id="addFamilyCloseBtn" class="btn btn-ghost">&times; Close</button>
+      </div>
+      <div class="modal-body">
+        <form id="addFamilyForm" class="train-form-grid">
+          <div style="grid-column:1 / -1">
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Family / Individual Name *</label>
+            <input type="text" id="nfName" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="e.g. Maheshbhai K. Patel" required />
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Total Persons</label>
+            <input type="number" id="nfPersons" min="1" value="1" class="search-input" style="padding:8px 10px;font-size:0.86rem" />
+          </div>
+          <div>
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Coming By</label>
+            <select id="nfComingBy" class="search-input" style="padding:8px 10px;font-size:0.86rem">
+              <option value="">Not Decided / Other</option>
+              <option value="Train">Train</option>
+              <option value="Own Vehicle">Own Vehicle</option>
+            </select>
+          </div>
+          <div style="grid-column:1 / -1">
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Mobile Number(s) (comma-separated)</label>
+            <input type="text" id="nfMobiles" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="e.g. 9898123456, 9898654321" />
+          </div>
+          <div style="grid-column:1 / -1">
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Member Names (optional, comma-separated)</label>
+            <input type="text" id="nfMembers" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="e.g. Maheshbhai, Rekhaben (leave blank for individual)" />
+          </div>
+          <div style="grid-column:1 / -1">
+            <label style="font-size:0.78rem;font-weight:600;color:var(--muted)">Remarks (optional)</label>
+            <input type="text" id="nfRemarks" class="search-input" style="padding:8px 10px;font-size:0.86rem" placeholder="Any note..." />
+          </div>
+          <div style="grid-column:1 / -1;display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
+            <button type="submit" class="btn btn-primary">💾 Add &amp; Sync to Google Sheet</button>
           </div>
         </form>
       </div>

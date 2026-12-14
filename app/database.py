@@ -883,3 +883,109 @@ def save_train_ticket(
             "family_name": row["family_name"],
             "updated_members": updated_count,
         }
+
+
+def create_new_family(
+    family_name: str,
+    person_count: int = 1,
+    mobiles: Optional[List[str]] = None,
+    coming_by: str = "",
+    remarks: str = "",
+    member_names: Optional[List[str]] = None,
+    sheet_row: Optional[int] = None,
+    group_no: str = "",
+) -> Dict[str, Any]:
+    now = _now_iso()
+    clean_fam = family_name.strip()
+    if not clean_fam:
+        raise ValueError("Family or guest name is required")
+
+    mobiles = [m.strip() for m in (mobiles or []) if m.strip()]
+    member_names = [m.strip() for m in (member_names or []) if m.strip()]
+    person_count = max(1, person_count, len(member_names))
+
+    with get_conn() as conn:
+        if sheet_row is None:
+            r_max = _exec(conn, "SELECT COALESCE(MAX(sheet_row), 7) AS mx FROM families").fetchone()
+            sheet_row = int(dict(r_max)["mx"]) + 2
+        if not group_no:
+            c_row = _exec(conn, "SELECT COUNT(*) AS cnt FROM families").fetchone()
+            group_no = str(int(dict(c_row)["cnt"]) + 1)
+
+        family_id = _insert_id(
+            conn,
+            """
+            INSERT INTO families (
+                sheet_row, group_no, family_name, person_count,
+                mobiles_json, sheet_aadhar_received, coming_by, remarks, updated_at
+            ) VALUES (?, ?, ?, ?, ?, 'No', ?, ?, ?)
+            """,
+            (
+                sheet_row,
+                group_no,
+                clean_fam,
+                person_count,
+                json.dumps(mobiles),
+                coming_by.strip(),
+                remarks.strip(),
+                now,
+            ),
+        )
+
+        created_guests = []
+        if member_names:
+            for idx, m_name in enumerate(member_names, start=1):
+                mob = mobiles[idx - 1] if idx - 1 < len(mobiles) else (mobiles[0] if mobiles else "")
+                gid = _insert_id(
+                    conn,
+                    """
+                    INSERT INTO guests (family_id, member_index, name, is_placeholder, mobile, aadhaar_status)
+                    VALUES (?, ?, ?, 0, ?, 'pending')
+                    """,
+                    (family_id, idx, m_name, mob),
+                )
+                created_guests.append({"id": gid, "name": m_name})
+            for idx in range(len(member_names) + 1, person_count + 1):
+                mob = mobiles[idx - 1] if idx - 1 < len(mobiles) else (mobiles[0] if mobiles else "")
+                p_name = f"{clean_fam} (Member {idx})"
+                gid = _insert_id(
+                    conn,
+                    """
+                    INSERT INTO guests (family_id, member_index, name, is_placeholder, mobile, aadhaar_status)
+                    VALUES (?, ?, ?, 1, ?, 'pending')
+                    """,
+                    (family_id, idx, p_name, mob),
+                )
+                created_guests.append({"id": gid, "name": p_name})
+        else:
+            mob1 = mobiles[0] if mobiles else ""
+            gid1 = _insert_id(
+                conn,
+                """
+                INSERT INTO guests (family_id, member_index, name, is_placeholder, mobile, aadhaar_status)
+                VALUES (?, 1, ?, 0, ?, 'pending')
+                """,
+                (family_id, clean_fam, mob1),
+            )
+            created_guests.append({"id": gid1, "name": clean_fam})
+            for idx in range(2, person_count + 1):
+                mob = mobiles[idx - 1] if idx - 1 < len(mobiles) else mob1
+                p_name = f"{clean_fam} (Member {idx})"
+                gid = _insert_id(
+                    conn,
+                    """
+                    INSERT INTO guests (family_id, member_index, name, is_placeholder, mobile, aadhaar_status)
+                    VALUES (?, ?, ?, 1, ?, 'pending')
+                    """,
+                    (family_id, idx, p_name, mob),
+                )
+                created_guests.append({"id": gid, "name": p_name})
+
+        return {
+            "family_id": family_id,
+            "group_no": group_no,
+            "family_name": clean_fam,
+            "sheet_row": sheet_row,
+            "person_count": person_count,
+            "guests": created_guests,
+        }

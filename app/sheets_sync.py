@@ -381,3 +381,99 @@ def sync_train_tickets_tab(families: List[Dict[str, Any]]) -> Dict[str, Any]:
         return {"synced_tab": True, "rows_written": len(rows_out) - 1}
     except Exception as exc:
         return {"synced_tab": False, "error": str(exc)}
+
+
+def append_family_to_sheet(
+    group_no: str,
+    family_name: str,
+    person_count: int,
+    mobiles: List[str],
+    coming_by: str,
+    remarks: str,
+    member_names: List[str],
+) -> Dict[str, Any]:
+    """
+    Appends a brand-new family/individual row (and optional member names sub-row)
+    to Sheet 1 of the Google Sheet, returning its 1-indexed sheet_row.
+    """
+    if not GOOGLE_SERVICE_ACCOUNT_JSON:
+        return {"synced_to_sheet": False, "sheet_row": None, "mode": "read_only"}
+
+    try:
+        client = _get_gspread_client()
+        sh = client.open_by_key(GOOGLE_SHEET_ID)
+        ws = sh.get_worksheet(0)
+        if GOOGLE_SHEET_GID and GOOGLE_SHEET_GID != "0":
+            for w in sh.worksheets():
+                if str(w.id) == GOOGLE_SHEET_GID:
+                    ws = w
+                    break
+
+        all_vals = ws.get_all_values()
+        next_row = len(all_vals) + 1
+        m1 = mobiles[0] if len(mobiles) > 0 else ""
+        m2 = mobiles[1] if len(mobiles) > 1 else ""
+        m3 = mobiles[2] if len(mobiles) > 2 else ""
+
+        fam_row = [
+            group_no,
+            family_name,
+            "",
+            str(person_count),
+            m1,
+            m2,
+            m3,
+            "No",
+            coming_by,
+            remarks,
+        ]
+        rows_to_append = [fam_row]
+        if member_names:
+            sub_row = [
+                "",
+                "",
+                "",
+                "",
+                member_names[0] if len(member_names) > 0 else "",
+                member_names[1] if len(member_names) > 1 else "",
+                member_names[2] if len(member_names) > 2 else "",
+                "",
+                "",
+                "",
+            ]
+            rows_to_append.append(sub_row)
+
+        ws.update(range_name=f"A{next_row}", values=rows_to_append)
+
+        # Add No/Yes dropdown on H{next_row}
+        sh.batch_update(
+            {
+                "requests": [
+                    {
+                        "setDataValidation": {
+                            "range": {
+                                "sheetId": ws.id,
+                                "startRowIndex": next_row - 1,
+                                "endRowIndex": next_row,
+                                "startColumnIndex": 7,
+                                "endColumnIndex": 8,
+                            },
+                            "rule": {
+                                "condition": {
+                                    "type": "ONE_OF_LIST",
+                                    "values": [
+                                        {"userEnteredValue": "No"},
+                                        {"userEnteredValue": "Yes"},
+                                    ],
+                                },
+                                "showCustomUi": True,
+                                "strict": False,
+                            },
+                        }
+                    }
+                ]
+            }
+        )
+        return {"synced_to_sheet": True, "sheet_row": next_row}
+    except Exception as exc:
+        return {"synced_to_sheet": False, "sheet_row": None, "error": str(exc)}

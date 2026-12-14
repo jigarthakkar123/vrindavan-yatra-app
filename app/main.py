@@ -24,6 +24,7 @@ from app.config import (
 from app.database import (
     add_guest_to_family,
     confirm_pending_file,
+    create_new_family,
     get_aadhaar_file_by_guest,
     get_all_families_with_guests,
     get_all_guests_flat,
@@ -38,6 +39,7 @@ from app.database import (
     upsert_sheet_data,
 )
 from app.sheets_sync import (
+    append_family_to_sheet,
     fetch_sheet_rows,
     is_write_enabled,
     parse_sheet_rows,
@@ -90,6 +92,48 @@ class ConfirmUploadRequest(BaseModel):
 class AddGuestRequest(BaseModel):
     name: str
     mobile: str = ""
+
+
+class CreateFamilyRequest(BaseModel):
+    family_name: str
+    person_count: int = 1
+    mobiles: str = ""
+    coming_by: str = ""
+    member_names: str = ""
+    remarks: str = ""
+
+
+@app.post("/api/families")
+def api_create_family(req: CreateFamilyRequest):
+    mob_list = [m.strip() for m in req.mobiles.split(",") if m.strip()]
+    mem_list = [m.strip() for m in req.member_names.split(",") if m.strip()]
+    p_count = max(1, req.person_count, len(mem_list))
+    group_no = str(get_stats()["total_groups"] + 1)
+
+    sheet_res = append_family_to_sheet(
+        group_no=group_no,
+        family_name=req.family_name.strip(),
+        person_count=p_count,
+        mobiles=mob_list,
+        coming_by=req.coming_by.strip(),
+        remarks=req.remarks.strip(),
+        member_names=mem_list,
+    )
+    try:
+        created = create_new_family(
+            family_name=req.family_name,
+            person_count=p_count,
+            mobiles=mob_list,
+            coming_by=req.coming_by,
+            remarks=req.remarks,
+            member_names=mem_list,
+            sheet_row=sheet_res.get("sheet_row"),
+            group_no=group_no,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    return {"ok": True, "family": created, "sheet_sync": sheet_res, "stats": get_stats()}
 
 
 class TrainTicketRequest(BaseModel):
