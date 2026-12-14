@@ -29,7 +29,7 @@ function formatWhatsAppUrl(mobile, guestName, familyName) {
   if (digits.length === 10) digits = "91" + digits;
   if (digits.length < 10) return null;
   const text = encodeURIComponent(
-    `Jay Swaminarayan 🙏\n\nVrindavan Yatra (8th March 2027 — Bhani's Wedding) mate train booking & travel preparation chal raha chhe.\n\nPlease share ${guestName} (${familyName}) nu Aadhaar Card photo/PDF at your earliest convenience. Thank you!`
+    `જય સ્વામિનારાયણ 🙏\n\nવૃંદાવન યાત્રા (૮ માર્ચ ૨૦૨૭ — ભાણીના લગ્ન) માટે ટ્રેન બુકિંગ અને મુસાફરીની તૈયારી ચાલી રહી છે.\n\nકૃપા કરીને ${guestName} (${familyName}) નું આધાર કાર્ડ (ફોટો અથવા PDF) વહેલી તકે મોકલશો. આભાર!`
   );
   return `https://wa.me/${digits}?text=${text}`;
 }
@@ -38,18 +38,18 @@ function formatTicketWhatsAppUrl(mobile, guestName, familyName, tt) {
   let digits = String(mobile || "").replace(/\D/g, "");
   if (digits.length === 10) digits = "91" + digits;
   if (digits.length < 10 || !tt) return null;
-  let msg = `Jay Swaminarayan 🙏\n\n🚆 *Vrindavan Yatra Train Ticket*\nPassenger: *${guestName}* (${familyName})\n`;
-  if (tt.train_number || tt.train_name) msg += `Train: *${tt.train_number} ${tt.train_name}*\n`;
-  if (tt.travel_date || tt.departure_time) msg += `Date & Time: ${tt.travel_date} ${tt.departure_time}\n`;
-  if (tt.departure_station || tt.arrival_station) msg += `Route: ${tt.departure_station} → ${tt.arrival_station}\n`;
-  if (tt.coach_number || tt.seat_number) msg += `Coach / Seat: *${tt.coach_number} / ${tt.seat_number}* (${tt.berth_type || ""})\n`;
+  let msg = `જય સ્વામિનારાયણ 🙏\n\n🚆 *વૃંદાવન યાત્રા ટ્રેન ટિકિટ*\nમુસાફર: *${guestName}* (${familyName})\n`;
+  if (tt.train_number || tt.train_name) msg += `ટ્રેન: *${tt.train_number} ${tt.train_name}*\n`;
+  if (tt.travel_date || tt.departure_time) msg += `તારીખ અને સમય: ${tt.travel_date} ${tt.departure_time}\n`;
+  if (tt.departure_station || tt.arrival_station) msg += `રૂટ: ${tt.departure_station} → ${tt.arrival_station}\n`;
+  if (tt.coach_number || tt.seat_number) msg += `કોચ / સીટ: *${tt.coach_number} / ${tt.seat_number}* (${tt.berth_type || ""})\n`;
   if (tt.pnr) msg += `PNR: ${tt.pnr}\n`;
   if (tt.return_train_number || tt.return_coach || tt.return_seat) {
-    msg += `\n🔁 *Return Journey*\n`;
-    if (tt.return_train_number || tt.return_train_name) msg += `Train: *${tt.return_train_number} ${tt.return_train_name}*\n`;
-    if (tt.return_date || tt.return_time) msg += `Date & Time: ${tt.return_date} ${tt.return_time}\n`;
-    if (tt.return_from || tt.return_to) msg += `Route: ${tt.return_from} → ${tt.return_to}\n`;
-    if (tt.return_coach || tt.return_seat) msg += `Coach / Seat: *${tt.return_coach} / ${tt.return_seat}* (${tt.return_berth || ""})\n`;
+    msg += `\n🔁 *પરત મુસાફરી (Return Journey)*\n`;
+    if (tt.return_train_number || tt.return_train_name) msg += `ટ્રેન: *${tt.return_train_number} ${tt.return_train_name}*\n`;
+    if (tt.return_date || tt.return_time) msg += `તારીખ અને સમય: ${tt.return_date} ${tt.return_time}\n`;
+    if (tt.return_from || tt.return_to) msg += `રૂટ: ${tt.return_from} → ${tt.return_to}\n`;
+    if (tt.return_coach || tt.return_seat) msg += `કોચ / સીટ: *${tt.return_coach} / ${tt.return_seat}* (${tt.return_berth || ""})\n`;
     if (tt.return_pnr) msg += `PNR: ${tt.return_pnr}\n`;
   }
   return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
