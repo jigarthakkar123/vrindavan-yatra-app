@@ -26,21 +26,39 @@ def _strip_honorifics(text: str) -> str:
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
+def _is_garbage_filename_guess(name: str) -> bool:
+    s = (name or "").strip()
+    if not s or len(s) < 3:
+        return True
+    lower = s.lower()
+    if any(w in lower for w in ("whatsapp", "image", "img", "scan", "document", "doc", "screenshot", "photo", "camscanner")):
+        return True
+    # Reject UUIDs / hex hashes (mostly hex digits + spaces)
+    tokens = s.split()
+    hex_tokens = sum(1 for t in tokens if re.fullmatch(r"[0-9a-fA-F]{4,}", t))
+    if hex_tokens >= 2 or (len(tokens) >= 1 and sum(c.isdigit() for c in s) >= 6):
+        return True
+    return False
+
+
 def extract_aadhaar_details(
     file_bytes: bytes, mime_type: str, filename: str
 ) -> Dict[str, Any]:
     """
     Uses Gemini Vision to extract name, father/husband name, DOB, gender, and last 4 digits
-    from an Aadhaar card image or PDF. Falls back to filename heuristics if no GEMINI_API_KEY.
+    from an Aadhaar card image or PDF. Falls back to gemini-3.5-flash-lite on quota/error,
+    and avoids using random/UUID filenames as guest names.
     """
+    stem = Path(filename).stem
+    clean_guess = re.sub(r"(aadhaar|aadhar|adhar|card|front|back|scan|img|pdf|\d+)", " ", stem, flags=re.I)
+    clean_guess = re.sub(r"[-_]+", " ", clean_guess).strip().title()
+    safe_guess = "" if _is_garbage_filename_guess(stem) or _is_garbage_filename_guess(clean_guess) else clean_guess
+
     if not GEMINI_API_KEY:
-        stem = Path(filename).stem
-        guess = re.sub(r"(aadhaar|aadhar|adhar|card|front|back|scan|img|pdf|\d+)", " ", stem, flags=re.I)
-        guess = re.sub(r"[-_]+", " ", guess).strip()
         return {
             "ocr_used": "filename_fallback",
             "is_aadhaar": True,
-            "full_name": guess.title() if guess else "",
+            "full_name": safe_guess,
             "father_or_husband_name": "",
             "dob": "",
             "gender": "",
@@ -64,37 +82,44 @@ def extract_aadhaar_details(
         "Return ONLY valid JSON."
     )
 
-    try:
-        client = genai.Client(api_key=GEMINI_API_KEY)
-        response = client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=[
-                types.Part.from_bytes(data=file_bytes, mime_type=mime_type),
-                prompt,
-            ],
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                temperature=0.0,
-            ),
-        )
-        raw_text = (response.text or "").strip()
-        data = json.loads(raw_text)
-        data["ocr_used"] = "gemini_vision"
-        return data
-    except Exception as exc:
-        stem = Path(filename).stem
-        guess = re.sub(r"[-_]+", " ", stem).strip()
-        return {
-            "ocr_used": "error_fallback",
-            "is_aadhaar": True,
-            "full_name": guess.title(),
-            "father_or_husband_name": "",
-            "dob": "",
-            "gender": "",
-            "aadhaar_last4": "",
-            "city": "",
-            "note": f"Gemini OCR error: {exc}",
-        }
+    client = genai.Client(api_key=GEMINI_API_KEY)
+    models_to_try = [GEMINI_MODEL]
+    if "gemini-3.5-flash-lite" not in models_to_try:
+        models_to_try.append("gemini-3.5-flash-lite")
+
+    last_exc = None
+    for model_name in models_to_try:
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=[
+                    types.Part.from_bytes(data=file_bytes, mime_type=mime_type),
+                    prompt,
+                ],
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    temperature=0.0,
+                ),
+            )
+            raw_text = (response.text or "").strip()
+            data = json.loads(raw_text)
+            data["ocr_used"] = f"gemini_vision:{model_name}"
+            return data
+        except Exception as exc:
+            last_exc = exc
+            continue
+
+    return {
+        "ocr_used": "error_fallback",
+        "is_aadhaar": True,
+        "full_name": "",
+        "father_or_husband_name": "",
+        "dob": "",
+        "gender": "",
+        "aadhaar_last4": "",
+        "city": "",
+        "note": f"Gemini OCR error: {last_exc}",
+    }
 
 
 def match_guest(

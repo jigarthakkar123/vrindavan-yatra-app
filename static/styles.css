@@ -759,6 +759,7 @@ body {
   body { background: #fff !important; color: #000 !important; }
   .app-shell, .toast-container, .no-print, .modal-backdrop { display: none !important; }
   .modal { position: static !important; padding: 0 !important; display: block !important; }
+  .modal.hidden { display: none !important; }
   .modal-content {
     max-width: 100% !important;
     max-height: none !important;
