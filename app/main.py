@@ -18,6 +18,7 @@ from app.aadhaar_ocr import extract_aadhaar_details, match_guest
 from app.pdf_sheet import build_aadhaar_8_per_a4_pdf
 from app.config import (
     BASE_DIR,
+    DATA_DIR,
     EVENT_DATE,
     EVENT_TITLE,
     GEMINI_API_KEY,
@@ -614,8 +615,31 @@ def print_aadhaar_8_per_a4():
     meta = get_uploaded_files_metadata()
     if not meta:
         raise HTTPException(status_code=404, detail="No Aadhaar files uploaded yet")
+
+    cache_key = f"{len(meta)}_{max(m['file_id'] for m in meta)}"
+    cache_pdf = DATA_DIR / f"print_sheet_{cache_key}.pdf"
+    if cache_pdf.exists():
+        return FileResponse(
+            str(cache_pdf),
+            media_type="application/pdf",
+            headers={"Content-Disposition": 'inline; filename="Vrindavan_Aadhaar_8_Per_A4.pdf"'},
+        )
+
+    # Clean up old cached PDFs
+    for old in DATA_DIR.glob("print_sheet_*.pdf"):
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
     with open_file_fetcher() as fetch_bytes:
         pdf_bytes = build_aadhaar_8_per_a4_pdf(meta, fetch_bytes=fetch_bytes)
+
+    try:
+        cache_pdf.write_bytes(pdf_bytes)
+    except OSError:
+        pass
+
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
