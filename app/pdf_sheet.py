@@ -1,12 +1,13 @@
+import gc
 import io
 import math
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import fitz  # PyMuPDF
 from PIL import Image, ImageChops, ImageOps
 
 
-def _trim_white_margins(img: Image.Image, threshold: int = 248, pad: int = 12) -> Image.Image:
+def _trim_white_margins(img: Image.Image, threshold: int = 248, pad: int = 10) -> Image.Image:
     """Gently trims excessive white margins around scanned Aadhaar PDFs/images."""
     rgb = img.convert("RGB")
     bg = Image.new("RGB", rgb.size, (255, 255, 255))
@@ -20,7 +21,6 @@ def _trim_white_margins(img: Image.Image, threshold: int = 248, pad: int = 12) -
     y0 = max(0, y0 - pad)
     x1 = min(rgb.width, x1 + pad)
     y1 = min(rgb.height, y1 + pad)
-    # Only crop if it meaningfully removes empty space
     if (x1 - x0) * (y1 - y0) < rgb.width * rgb.height * 0.92:
         return rgb.crop((x0, y0, x1, y1))
     return rgb
@@ -29,34 +29,40 @@ def _trim_white_margins(img: Image.Image, threshold: int = 248, pad: int = 12) -
 def _to_printable_image_bytes(
     file_bytes: bytes, content_type: str, filename: str
 ) -> Optional[bytes]:
-    """Converts an Aadhaar PDF or image into upright, trimmed JPEG bytes."""
+    """Converts an Aadhaar PDF or image into upright, trimmed JPEG bytes with low memory."""
     is_pdf = "pdf" in (content_type or "").lower() or filename.lower().endswith(".pdf")
     try:
         if is_pdf:
             src = fitz.open(stream=file_bytes, filetype="pdf")
             if len(src) == 0:
+                src.close()
                 return None
             page = src[0]
-            pix = page.get_pixmap(dpi=160, alpha=False)
+            pix = page.get_pixmap(dpi=120, alpha=False)
             img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
             src.close()
+            del pix
         else:
             img = Image.open(io.BytesIO(file_bytes))
             img = ImageOps.exif_transpose(img).convert("RGB")
 
         img = _trim_white_margins(img)
-        # Cap max dimension for fast PDF generation & crisp print
-        img.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+        img.thumbnail((750, 750), Image.Resampling.LANCZOS)
         out = io.BytesIO()
-        img.save(out, format="JPEG", quality=85, optimize=True)
+        img.save(out, format="JPEG", quality=78, optimize=True)
+        img.close()
         return out.getvalue()
     except Exception:
         return None
 
 
-def build_aadhaar_8_per_a4_pdf(records: List[Dict[str, Any]]) -> bytes:
+def build_aadhaar_8_per_a4_pdf(
+    records: List[Dict[str, Any]],
+    fetch_bytes: Optional[Callable[[int], Optional[bytes]]] = None,
+) -> bytes:
     """
-    Arranges all uploaded Aadhaar cards into an A4 PDF with 8 cards per page (2 cols x 4 rows).
+    Arranges all uploaded Aadhaar cards into an A4 PDF with 8 cards per page (2 cols x 4 rows),
+    fetching 1 file at a time to stay well within Render Free's 512 MB RAM limit.
     """
     doc = fitz.open()
     a4_w, a4_h = 595.0, 842.0
@@ -131,13 +137,22 @@ def build_aadhaar_8_per_a4_pdf(records: List[Dict[str, Any]]) -> bytes:
             )
 
             img_rect = fitz.Rect(x0 + 4, y0 + 23, x1 - 4, y1 - 4)
-            img_bytes = _to_printable_image_bytes(
-                rec["file_data"],
-                rec.get("content_type", ""),
-                rec.get("original_filename", ""),
+            raw_bytes = rec.get("file_data")
+            if raw_bytes is None and fetch_bytes and rec.get("file_id"):
+                raw_bytes = fetch_bytes(rec["file_id"])
+            img_bytes = (
+                _to_printable_image_bytes(
+                    raw_bytes,
+                    rec.get("content_type", ""),
+                    rec.get("original_filename", ""),
+                )
+                if raw_bytes
+                else None
             )
+            del raw_bytes
             if img_bytes:
                 page.insert_image(img_rect, stream=img_bytes, keep_proportion=True)
+                del img_bytes
             else:
                 page.insert_text(
                     fitz.Point(x0 + 12, y0 + 95),
@@ -146,6 +161,7 @@ def build_aadhaar_8_per_a4_pdf(records: List[Dict[str, Any]]) -> bytes:
                     fontname="helv",
                     color=(0.6, 0.2, 0.2),
                 )
+        gc.collect()
 
     out_buf = doc.tobytes(deflate=True)
     doc.close()

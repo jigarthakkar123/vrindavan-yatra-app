@@ -684,6 +684,41 @@ def get_all_uploaded_files() -> List[Dict[str, Any]]:
         return out
 
 
+def get_uploaded_files_metadata() -> List[Dict[str, Any]]:
+    with get_conn() as conn:
+        rows = _exec(
+            conn,
+            """
+            SELECT af.id AS file_id, af.original_filename, af.content_type,
+                   g.name AS guest_name, g.aadhaar_extracted_name, g.aadhaar_last4,
+                   f.family_name, f.group_no
+            FROM guests g
+            JOIN families f ON f.id = g.family_id
+            JOIN aadhaar_files af ON af.id = g.aadhaar_file_id
+            ORDER BY LOWER(f.family_name) ASC, g.member_index ASC
+            """,
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def get_file_bytes_by_id(file_id: int) -> Optional[bytes]:
+    with get_conn() as conn:
+        row = _exec(conn, "SELECT file_data FROM aadhaar_files WHERE id = ?", (file_id,)).fetchone()
+        if not row:
+            return None
+        return bytes(row["file_data"])
+
+
+@contextmanager
+def open_file_fetcher():
+    """Yields a single-connection fetcher(file_id) -> bytes to avoid N+1 TLS handshakes."""
+    with get_conn() as conn:
+        def _fetch(file_id: int) -> Optional[bytes]:
+            row = _exec(conn, "SELECT file_data FROM aadhaar_files WHERE id = ?", (file_id,)).fetchone()
+            return bytes(row["file_data"]) if row else None
+        yield _fetch
+
+
 def get_stats() -> Dict[str, Any]:
     with get_conn() as conn:
         def scalar(sql: str) -> int:

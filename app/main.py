@@ -34,10 +34,13 @@ from app.database import (
     get_all_families_with_guests,
     get_all_guests_flat,
     get_all_uploaded_files,
+    get_file_bytes_by_id,
     get_missing_ocr_guests,
     get_stats,
+    get_uploaded_files_metadata,
     init_db,
     log_sync,
+    open_file_fetcher,
     remove_guest_from_family,
     save_aadhaar_for_guest,
     save_pending_file,
@@ -608,10 +611,11 @@ def download_aadhaar(guest_id: int):
 
 @app.get("/api/aadhaar/print-sheet.pdf")
 def print_aadhaar_8_per_a4():
-    files = get_all_uploaded_files()
-    if not files:
+    meta = get_uploaded_files_metadata()
+    if not meta:
         raise HTTPException(status_code=404, detail="No Aadhaar files uploaded yet")
-    pdf_bytes = build_aadhaar_8_per_a4_pdf(files)
+    with open_file_fetcher() as fetch_bytes:
+        pdf_bytes = build_aadhaar_8_per_a4_pdf(meta, fetch_bytes=fetch_bytes)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
