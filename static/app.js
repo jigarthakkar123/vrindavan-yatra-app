@@ -29,7 +29,7 @@ function formatWhatsAppUrl(mobile, guestName, familyName) {
   if (digits.length === 10) digits = "91" + digits;
   if (digits.length < 10) return null;
   const text = encodeURIComponent(
-    `જય સ્વામિનારાયણ 🙏\n\nવૃંદાવન યાત્રા (૮ માર્ચ ૨૦૨૭ — ભાણીના લગ્ન) માટે ટ્રેન બુકિંગ અને મુસાફરીની તૈયારી ચાલી રહી છે.\n\nકૃપા કરીને ${guestName} (${familyName}) નું આધાર કાર્ડ (ફોટો અથવા PDF) વહેલી તકે મોકલશો. આભાર!`
+    `જય સ્વામિનારાયણ 🙏\n\nવૃંદાવન યાત્રા (૮ માર્ચ ૨૦૨૭ — ભાણીના લગ્ન) માટે ટ્રેન બુકિંગ અને મુસાફરીની તૈયારી ચાલી રહી છે.\n\nકૃપા કરીને ${guestName} (${familyName}) નું આધાર કાર્ડ (ફોટો અથવા PDF) વહેલી તકે મોકલશો.\n\n(જો તમે પહેલાથી જ આધાર કાર્ડ અને ટ્રાવેલ ડિટેલ્સ મોકલી દીધી હોય, તો કૃપા કરીને આ મેસેજને અવગણશો.)\nઆભાર!`
   );
   return `https://wa.me/${digits}?text=${text}`;
 }
