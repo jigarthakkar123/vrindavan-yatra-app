@@ -606,6 +606,7 @@ let cachedTrainItems = [];
 async function openReport(kind) {
   const modal = $("reportModal");
   $("trainFilterSelect").classList.add("hidden");
+  $("modalPrint8A4Btn").classList.toggle("hidden", kind !== "received");
   const titles = {
     received: "✅ Registered Guests — Aadhaar Received (આવી ગયા છે)",
     pending: "⏳ Aadhaar Pending Report (બાકી છે)",
@@ -676,6 +677,7 @@ $("btnMasterReport").addEventListener("click", () => openReport("all"));
 $("btnSeniorsReport").addEventListener("click", async () => {
   const modal = $("reportModal");
   $("trainFilterSelect").classList.add("hidden");
+  $("modalPrint8A4Btn").classList.add("hidden");
   $("modalTitle").textContent = "👴 Senior Citizens Report (Age 60+ on 8th March 2027)";
   $("modalSubtitle").textContent = "Loading...";
   $("modalCsvBtn").href = "/api/reports/seniors?min_age=60&format=csv";
@@ -855,6 +857,7 @@ $("trainFilterSelect").addEventListener("change", renderTrainReportRows);
 
 $("btnTrainReport").addEventListener("click", async () => {
   const modal = $("reportModal");
+  $("modalPrint8A4Btn").classList.add("hidden");
   $("modalTitle").textContent = "🚆 Train Assigned Chart (Passenger • Train • Coach • Seat)";
   $("modalSubtitle").textContent = "Loading...";
   $("modalCsvBtn").href = "/api/reports/train?format=csv";

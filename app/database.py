@@ -668,11 +668,12 @@ def get_all_uploaded_files() -> List[Dict[str, Any]]:
         rows = _exec(
             conn,
             """
-            SELECT af.*, g.name as guest_name, f.family_name, f.group_no
+            SELECT af.*, g.name as guest_name, g.aadhaar_extracted_name, g.aadhaar_last4,
+                   f.family_name, f.group_no
             FROM guests g
             JOIN families f ON f.id = g.family_id
             JOIN aadhaar_files af ON af.id = g.aadhaar_file_id
-            ORDER BY f.sheet_row ASC, g.member_index ASC
+            ORDER BY LOWER(f.family_name) ASC, g.member_index ASC
             """,
         ).fetchall()
         out = []

@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app.aadhaar_ocr import extract_aadhaar_details, match_guest
+from app.pdf_sheet import build_aadhaar_8_per_a4_pdf
 from app.config import (
     BASE_DIR,
     EVENT_DATE,
@@ -602,6 +603,19 @@ def download_aadhaar(guest_id: int):
         content=row["file_data"],
         media_type=row["content_type"] or "application/octet-stream",
         headers={"Content-Disposition": f'attachment; filename="{download_name}"'},
+    )
+
+
+@app.get("/api/aadhaar/print-sheet.pdf")
+def print_aadhaar_8_per_a4():
+    files = get_all_uploaded_files()
+    if not files:
+        raise HTTPException(status_code=404, detail="No Aadhaar files uploaded yet")
+    pdf_bytes = build_aadhaar_8_per_a4_pdf(files)
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'inline; filename="Vrindavan_Aadhaar_8_Per_A4.pdf"'},
     )
 
 

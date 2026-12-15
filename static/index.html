@@ -38,6 +38,9 @@
           <button id="zipBtn" class="btn btn-ghost" title="Download all uploaded Aadhaar cards as ZIP">
             ⬇ All Aadhaar ZIP
           </button>
+          <a id="printCardsBtn" href="/api/aadhaar/print-sheet.pdf" target="_blank" rel="noopener" class="btn btn-primary" title="Print all Aadhaar cards (8 per A4 page)">
+            🖨 Print 8/Page A4 PDF
+          </a>
         </div>
       </div>
     </header>
@@ -180,6 +183,7 @@
             <option value="assigned">Train Assigned Only</option>
             <option value="unassigned">Train Not Assigned Yet</option>
           </select>
+          <a id="modalPrint8A4Btn" href="/api/aadhaar/print-sheet.pdf" target="_blank" rel="noopener" class="btn btn-primary hidden">🪪 Print 8/Page A4 Cards</a>
           <button id="modalPrintBtn" class="btn btn-primary">🖨 Print / PDF</button>
           <a id="modalCsvBtn" href="#" class="btn btn-secondary">⬇ Export CSV</a>
           <button id="modalCloseBtn" class="btn btn-ghost">&times; Close</button>
