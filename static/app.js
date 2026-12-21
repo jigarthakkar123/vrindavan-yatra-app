@@ -168,7 +168,7 @@ function renderFamilies() {
                   .map((g) => {
                     const isCurrent = currentBg === g.name;
                     const isFull = g.count >= g.max && !isCurrent;
-                    const tag = g.kind === "senior" ? "👴" : "👤";
+                    const tag = g.kind === "early" ? "🚀" : g.kind === "senior" ? "👴" : "👤";
                     return `<option value="${g.name}" ${isCurrent ? "selected" : ""} ${isFull ? "disabled" : ""}>${tag} ${g.name} (${g.count}/${g.max}${isFull ? " FULL" : ""})</option>`;
                   })
                   .join("");
@@ -781,9 +781,10 @@ async function loadBookingGroupsReport() {
   $("bookingGroupFilterSelect").classList.remove("hidden");
   $("autoAssignGroupsBtn").classList.remove("hidden");
 
-  // Rebuild filter options with all SR-* and GEN-* groups
+  // Rebuild filter options with all EARLY-*, SR-* and GEN-* groups
   const baseOpts = [
     `<option value="all" ${filterVal === "all" ? "selected" : ""}>All Booking Groups</option>`,
+    `<option value="early" ${filterVal === "early" ? "selected" : ""}>Early Going (EARLY-*)</option>`,
     `<option value="senior" ${filterVal === "senior" ? "selected" : ""}>Senior Groups (SR-*)</option>`,
     `<option value="general" ${filterVal === "general" ? "selected" : ""}>General Groups (GEN-*)</option>`,
     `<option value="unassigned" ${filterVal === "unassigned" ? "selected" : ""}>Unassigned Only</option>`,
@@ -793,7 +794,10 @@ async function loadBookingGroupsReport() {
   );
   $("bookingGroupFilterSelect").innerHTML = baseOpts.concat(groupOpts).join("");
 
-  $("modalTitle").textContent = "🎫 Ticket Booking Master Sheet (6 Passengers / Group)";
+  $("modalTitle").textContent =
+    filterVal === "early"
+      ? "🚀 Early Going Passengers Report (Separate Departure)"
+      : "🎫 Ticket Booking Master Sheet (6 Passengers / Group)";
   $("modalSubtitle").textContent = "Loading...";
   $("modalCsvBtn").href = `/api/reports/booking-groups?group=${encodeURIComponent(filterVal)}&format=csv`;
   $("modalTableHead").innerHTML = `
@@ -829,12 +833,13 @@ async function loadBookingGroupsReport() {
         slotNum = 0;
         const grpCount = items.filter((x) => x.booking_group === lastGroup).length;
         const isSr = lastGroup.startsWith("SR-");
+        const isEarly = lastGroup.startsWith("EARLY-");
         const mobs = groupMobiles[lastGroup] || [];
         const mobBanner = mobs.length ? ` • 📞 ${mobs.join(", ")}` : "";
         html += `
-          <tr style="background:${isSr ? "#fef3c7" : "#eef2ff"}">
+          <tr style="background:${isEarly ? "#dcfce7" : isSr ? "#fef3c7" : "#eef2ff"}">
             <td colspan="6" style="font-weight:800;color:var(--indigo);padding:9px 10px">
-              ${isSr ? "👴" : lastGroup === "UNASSIGNED" ? "⏳" : "👤"} ${escapeHtml(lastGroup)}
+              ${isEarly ? "🚀" : isSr ? "👴" : lastGroup === "UNASSIGNED" ? "⏳" : "👤"} ${escapeHtml(lastGroup)}
               <span style="font-weight:600;font-size:0.8rem;margin-left:6px">(${grpCount}${lastGroup === "UNASSIGNED" ? "" : "/6"})${escapeHtml(mobBanner)}</span>
             </td>
           </tr>
@@ -860,6 +865,10 @@ async function loadBookingGroupsReport() {
 
 $("btnBookingGroupsReport").addEventListener("click", () => {
   $("bookingGroupFilterSelect").value = "all";
+  loadBookingGroupsReport();
+});
+$("btnEarlyGoingReport").addEventListener("click", () => {
+  $("bookingGroupFilterSelect").value = "early";
   loadBookingGroupsReport();
 });
 $("bookingGroupFilterSelect").addEventListener("change", loadBookingGroupsReport);

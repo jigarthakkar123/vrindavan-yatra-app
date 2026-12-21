@@ -387,6 +387,7 @@ def dashboard():
     # Compute available SR-1..N and GEN-1..M slots (at least enough for total people, plus any existing)
     sr_slots = max(1, math.ceil(sr_count / 6))
     gen_slots = max(1, math.ceil(gen_count / 6))
+    early_slots = 2
     for bg in group_counts:
         if bg.startswith("SR-"):
             try:
@@ -398,8 +399,16 @@ def dashboard():
                 gen_slots = max(gen_slots, int(bg.split("-")[1]))
             except (IndexError, ValueError):
                 pass
+        elif bg.startswith("EARLY-"):
+            try:
+                early_slots = max(early_slots, int(bg.split("-")[1]))
+            except (IndexError, ValueError):
+                pass
 
     booking_groups = []
+    for i in range(1, early_slots + 1):
+        name = f"EARLY-{i}"
+        booking_groups.append({"name": name, "kind": "early", "count": group_counts.get(name, 0), "max": 6})
     for i in range(1, sr_slots + 1):
         name = f"SR-{i}"
         booking_groups.append({"name": name, "kind": "senior", "count": group_counts.get(name, 0), "max": 6})
@@ -810,9 +819,11 @@ def get_booking_groups_report(group: str = Query("all"), format: str = Query("js
                 continue
             elif group == "general" and not bg.startswith("GEN-"):
                 continue
+            elif group == "early" and not bg.startswith("EARLY-"):
+                continue
             elif group == "unassigned" and bg:
                 continue
-            elif group not in ("all", "senior", "general", "unassigned") and bg != group.upper():
+            elif group not in ("all", "senior", "general", "early", "unassigned") and bg != group.upper():
                 continue
 
             tt = m.get("train_ticket") or {}
@@ -847,7 +858,12 @@ def get_booking_groups_report(group: str = Query("all"), format: str = Query("js
                 return (1, int(bg.split("-")[1]), r["guest_name"])
             except ValueError:
                 return (1, 999, r["guest_name"])
-        return (2, 999, r["guest_name"])
+        if bg.startswith("EARLY-"):
+            try:
+                return (2, int(bg.split("-")[1]), r["guest_name"])
+            except ValueError:
+                return (2, 999, r["guest_name"])
+        return (3, 999, r["guest_name"])
 
     rows.sort(key=_sort_key)
 
@@ -865,7 +881,7 @@ def get_booking_groups_report(group: str = Query("all"), format: str = Query("js
                 m["booking_mobile"] = m["mobile"]
             continue
 
-        max_mobs = 3 if bg.startswith("SR-") else 1
+        max_mobs = 3 if (bg.startswith("SR-") or bg.startswith("EARLY-")) else 1
         seen_mobs: List[str] = []
         for m in members:
             mob = (m.get("mobile") or "").strip()
