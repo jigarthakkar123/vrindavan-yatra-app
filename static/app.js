@@ -793,7 +793,7 @@ async function loadBookingGroupsReport() {
   );
   $("bookingGroupFilterSelect").innerHTML = baseOpts.concat(groupOpts).join("");
 
-  $("modalTitle").textContent = "🎫 IRCTC Booking Groups (Max 6 Passengers / Group)";
+  $("modalTitle").textContent = "🎫 Ticket Booking Master Sheet (6 Passengers / Group)";
   $("modalSubtitle").textContent = "Loading...";
   $("modalCsvBtn").href = `/api/reports/booking-groups?group=${encodeURIComponent(filterVal)}&format=csv`;
   $("modalTableHead").innerHTML = `
@@ -801,23 +801,22 @@ async function loadBookingGroupsReport() {
       <th>Group</th>
       <th>#</th>
       <th>Passenger Name</th>
-      <th>Age / Sex</th>
-      <th>DOB</th>
-      <th>Aadhaar Last 4</th>
-      <th>Mobile</th>
-      <th>Family</th>
+      <th>Age</th>
+      <th>Gender</th>
+      <th>Mobile (3 SR / 1 GEN)</th>
     </tr>
   `;
-  $("modalTableBody").innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px">Loading booking groups...</td></tr>`;
+  $("modalTableBody").innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px">Loading booking groups...</td></tr>`;
   modal.classList.remove("hidden");
 
   try {
     const res = await fetch(`/api/reports/booking-groups?group=${encodeURIComponent(filterVal)}`);
     const data = await res.json();
     const items = data.items || [];
-    $("modalSubtitle").textContent = `Showing ${data.count} passenger(s) • Senior: Male 60+ / Female 58+ • Max 6 per group`;
+    const groupMobiles = data.group_mobiles || {};
+    $("modalSubtitle").textContent = `Total ${data.count} passenger(s) • Senior (60M/58F): 3 Mobiles • General: 1 Mobile • Print ALL in one sheet`;
     if (!items.length) {
-      $("modalTableBody").innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px">No passengers in this selection.</td></tr>`;
+      $("modalTableBody").innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px">No passengers in this selection.</td></tr>`;
       return;
     }
 
@@ -830,11 +829,13 @@ async function loadBookingGroupsReport() {
         slotNum = 0;
         const grpCount = items.filter((x) => x.booking_group === lastGroup).length;
         const isSr = lastGroup.startsWith("SR-");
+        const mobs = groupMobiles[lastGroup] || [];
+        const mobBanner = mobs.length ? ` • 📞 ${mobs.join(", ")}` : "";
         html += `
           <tr style="background:${isSr ? "#fef3c7" : "#eef2ff"}">
-            <td colspan="8" style="font-weight:800;color:var(--indigo);padding:10px">
+            <td colspan="6" style="font-weight:800;color:var(--indigo);padding:9px 10px">
               ${isSr ? "👴" : lastGroup === "UNASSIGNED" ? "⏳" : "👤"} ${escapeHtml(lastGroup)}
-              <span style="font-weight:600;font-size:0.8rem;margin-left:8px">(${grpCount}${lastGroup === "UNASSIGNED" ? "" : "/6"} passengers)</span>
+              <span style="font-weight:600;font-size:0.8rem;margin-left:6px">(${grpCount}${lastGroup === "UNASSIGNED" ? "" : "/6"})${escapeHtml(mobBanner)}</span>
             </td>
           </tr>
         `;
@@ -845,11 +846,9 @@ async function loadBookingGroupsReport() {
           <td><strong>${escapeHtml(r.booking_group)}</strong></td>
           <td>${slotNum}</td>
           <td><strong>${escapeHtml(r.guest_name)}</strong></td>
-          <td>${r.age !== "" ? `${r.age} ${r.gender ? r.gender[0].toUpperCase() : ""}` : escapeHtml(r.gender || "—")}</td>
-          <td>${escapeHtml(r.dob || "—")}</td>
-          <td>${r.aadhaar_last4 ? `XXXX-${escapeHtml(r.aadhaar_last4)}` : "—"}</td>
-          <td>${escapeHtml(r.mobile || "—")}</td>
-          <td>${escapeHtml(r.family_name)}</td>
+          <td>${r.age !== "" ? escapeHtml(String(r.age)) : "—"}</td>
+          <td>${escapeHtml(r.gender || "—")}</td>
+          <td>${escapeHtml(r.booking_mobile || "—")}</td>
         </tr>
       `;
     }

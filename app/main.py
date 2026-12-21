@@ -851,46 +851,78 @@ def get_booking_groups_report(group: str = Query("all"), format: str = Query("js
 
     rows.sort(key=_sort_key)
 
+    # Apply mobile rule per 6-person group:
+    # - Senior (SR-*): up to 3 unique mobile numbers (for cancellation OTP backup)
+    # - General (GEN-*): 1 mobile number per 6-person group
+    by_group: Dict[str, List[Dict[str, Any]]] = {}
+    for r in rows:
+        by_group.setdefault(r["booking_group"], []).append(r)
+
+    group_mobiles_map: Dict[str, List[str]] = {}
+    for bg, members in by_group.items():
+        if bg == "UNASSIGNED":
+            for m in members:
+                m["booking_mobile"] = m["mobile"]
+            continue
+
+        max_mobs = 3 if bg.startswith("SR-") else 1
+        seen_mobs: List[str] = []
+        for m in members:
+            mob = (m.get("mobile") or "").strip()
+            if mob and mob not in seen_mobs:
+                seen_mobs.append(mob)
+            if len(seen_mobs) >= max_mobs:
+                break
+
+        group_mobiles_map[bg] = seen_mobs
+        # Show the selected mobile(s) on the first 3 (for SR) or 1st (for GEN) row(s)
+        assigned_mobs: List[str] = []
+        for m in members:
+            mob = (m.get("mobile") or "").strip()
+            if mob and mob in seen_mobs and mob not in assigned_mobs:
+                m["booking_mobile"] = mob
+                assigned_mobs.append(mob)
+            else:
+                m["booking_mobile"] = ""
+        # Fallback if unique mobiles weren't matched on rows
+        if not assigned_mobs and seen_mobs:
+            members[0]["booking_mobile"] = seen_mobs[0]
+
     if format == "csv":
         out = io.StringIO()
         writer = csv.writer(out)
         writer.writerow(
             [
                 "Booking Group",
-                "Category",
+                "Sr No",
                 "Passenger Name",
                 "Age",
-                "DOB",
                 "Gender",
-                "Aadhaar Last 4",
                 "Mobile",
-                "Family Name",
-                "Coach / Seat / Berth",
             ]
         )
+        slot_counter: Dict[str, int] = {}
         for r in rows:
+            bg = r["booking_group"]
+            slot_counter[bg] = slot_counter.get(bg, 0) + 1
             writer.writerow(
                 [
-                    r["booking_group"],
-                    r["group_type"],
+                    bg,
+                    slot_counter[bg],
                     r["guest_name"],
                     r["age"],
-                    r["dob"],
                     r["gender"],
-                    r["aadhaar_last4"],
-                    r["mobile"],
-                    r["family_name"],
-                    r["berth_info"],
+                    r.get("booking_mobile", ""),
                 ]
             )
         out.seek(0)
         return Response(
             content=out.getvalue(),
             media_type="text/csv",
-            headers={"Content-Disposition": 'attachment; filename="vrindavan_booking_groups_6per.csv"'},
+            headers={"Content-Disposition": 'attachment; filename="vrindavan_ticket_booking_groups.csv"'},
         )
 
-    return {"count": len(rows), "items": rows}
+    return {"count": len(rows), "group_mobiles": group_mobiles_map, "items": rows}
 
 
 @app.get("/api/reports/seniors")
