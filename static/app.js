@@ -1,5 +1,6 @@
 const state = {
   families: [],
+  bookingGroups: [],
   stats: null,
   filter: "all",
   expandedFamilies: new Set(),
@@ -70,6 +71,7 @@ async function loadDashboard() {
     const res = await fetch("/api/dashboard");
     const data = await res.json();
     state.families = data.families || [];
+    state.bookingGroups = data.booking_groups || [];
     state.stats = data.stats || {};
 
     $("eventTitle").textContent = data.event_title;
@@ -156,15 +158,34 @@ function renderFamilies() {
                   ? `<span class="badge badge-info">🚆 ${escapeHtml(tt.train_number || tt.train_name || "Train")} ${tt.coach_number ? "• " + escapeHtml(tt.coach_number) : ""}${tt.seat_number ? "/" + escapeHtml(tt.seat_number) : ""}${tt.berth_type ? " (" + escapeHtml(tt.berth_type) + ")" : ""}</span>`
                   : "";
                 const ticketWaUrl = tt ? formatTicketWhatsAppUrl(mob, m.name, f.family_name, tt) : null;
+                const ageTag = m.is_senior
+                  ? `<span class="badge badge-warn">👴 Senior (${m.age}${m.aadhaar_gender ? m.aadhaar_gender[0].toUpperCase() : ""})</span>`
+                  : m.age !== null && m.age !== undefined
+                  ? `<span class="badge badge-info">${m.age}${m.aadhaar_gender ? m.aadhaar_gender[0].toUpperCase() : ""}</span>`
+                  : "";
+                const currentBg = (m.booking_group || "").toUpperCase();
+                const groupOptions = state.bookingGroups
+                  .map((g) => {
+                    const isCurrent = currentBg === g.name;
+                    const isFull = g.count >= g.max && !isCurrent;
+                    const tag = g.kind === "senior" ? "👴" : "👤";
+                    return `<option value="${g.name}" ${isCurrent ? "selected" : ""} ${isFull ? "disabled" : ""}>${tag} ${g.name} (${g.count}/${g.max}${isFull ? " FULL" : ""})</option>`;
+                  })
+                  .join("");
                 return `
                   <div class="member-row">
                     <div class="member-info">
                       <strong>${escapeHtml(m.name)}</strong>
                       <span>${mob ? "📞 " + escapeHtml(mob) : "No mobile"}${m.aadhaar_last4 ? " • XXXX-" + escapeHtml(m.aadhaar_last4) : ""}</span>
+                      ${ageTag}
                       ${trainBadge}
                     </div>
                     <div class="member-actions">
                       ${statusBadge(m)}
+                      <select class="search-input" style="padding:5px 8px;font-size:0.78rem;width:auto" onchange="assignGuestBookingGroup(${m.id}, this.value, this)" title="Assign 6-person booking group">
+                        <option value="">Group: —</option>
+                        ${groupOptions}
+                      </select>
                       ${
                         m.has_file
                           ? `<a href="/api/aadhaar/download/${m.id}" class="btn btn-primary btn-sm">⬇ Download</a>
@@ -313,6 +334,28 @@ window.updateFamilyTravelMode = async function (famId, comingBy) {
     await loadDashboard();
   } catch (err) {
     showToast(err.message, "err");
+  }
+};
+
+window.assignGuestBookingGroup = async function (guestId, groupName, selectEl) {
+  try {
+    const res = await fetch(`/api/guests/${guestId}/booking-group`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ booking_group: groupName }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.detail || "Failed to assign booking group");
+    }
+    showToast(
+      groupName ? `Assigned to ${groupName}!` : "Removed from booking group.",
+      "ok"
+    );
+    await loadDashboard();
+  } catch (err) {
+    showToast(err.message, "err");
+    await loadDashboard();
   }
 };
 
@@ -606,6 +649,8 @@ let cachedTrainItems = [];
 async function openReport(kind) {
   const modal = $("reportModal");
   $("trainFilterSelect").classList.add("hidden");
+  $("bookingGroupFilterSelect").classList.add("hidden");
+  $("autoAssignGroupsBtn").classList.add("hidden");
   $("modalPrint8A4Btn").classList.toggle("hidden", kind !== "received");
   const titles = {
     received: "✅ Registered Guests — Aadhaar Received (આવી ગયા છે)",
@@ -677,10 +722,12 @@ $("btnMasterReport").addEventListener("click", () => openReport("all"));
 $("btnSeniorsReport").addEventListener("click", async () => {
   const modal = $("reportModal");
   $("trainFilterSelect").classList.add("hidden");
+  $("bookingGroupFilterSelect").classList.add("hidden");
+  $("autoAssignGroupsBtn").classList.add("hidden");
   $("modalPrint8A4Btn").classList.add("hidden");
-  $("modalTitle").textContent = "👴 Senior Citizens Report (Age 60+ on 8th March 2027)";
+  $("modalTitle").textContent = "👴 Senior Citizens Report (Male 60+ / Female 58+ on 8 Mar 2027)";
   $("modalSubtitle").textContent = "Loading...";
-  $("modalCsvBtn").href = "/api/reports/seniors?min_age=60&format=csv";
+  $("modalCsvBtn").href = "/api/reports/seniors?format=csv";
   $("modalTableHead").innerHTML = `
     <tr>
       <th>#</th>
@@ -696,12 +743,12 @@ $("btnSeniorsReport").addEventListener("click", async () => {
   $("modalTableBody").innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px">Loading senior citizens...</td></tr>`;
   modal.classList.remove("hidden");
   try {
-    const res = await fetch("/api/reports/seniors?min_age=60");
+    const res = await fetch("/api/reports/seniors");
     const data = await res.json();
     const items = data.items || [];
-    $("modalSubtitle").textContent = `Total ${data.count} Senior Citizen(s) (60+ yrs as of 8 Mar 2027)`;
+    $("modalSubtitle").textContent = `Total ${data.count} Senior Citizen(s) (Male 60+ / Female 58+ as of 8 Mar 2027)`;
     if (!items.length) {
-      $("modalTableBody").innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px">No guests aged 60+ found in uploaded Aadhaar DOBs yet.</td></tr>`;
+      $("modalTableBody").innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px">No Senior Citizens (Male 60+ / Female 58+) found in uploaded Aadhaar DOBs yet.</td></tr>`;
       return;
     }
     $("modalTableBody").innerHTML = items
@@ -722,6 +769,115 @@ $("btnSeniorsReport").addEventListener("click", async () => {
       .join("");
   } catch (err) {
     showToast("Failed to load senior citizens report: " + err.message, "err");
+  }
+});
+
+// Booking Groups (6 per group) Report & Excel/Print
+async function loadBookingGroupsReport() {
+  const modal = $("reportModal");
+  const filterVal = $("bookingGroupFilterSelect").value || "all";
+  $("trainFilterSelect").classList.add("hidden");
+  $("modalPrint8A4Btn").classList.add("hidden");
+  $("bookingGroupFilterSelect").classList.remove("hidden");
+  $("autoAssignGroupsBtn").classList.remove("hidden");
+
+  // Rebuild filter options with all SR-* and GEN-* groups
+  const baseOpts = [
+    `<option value="all" ${filterVal === "all" ? "selected" : ""}>All Booking Groups</option>`,
+    `<option value="senior" ${filterVal === "senior" ? "selected" : ""}>Senior Groups (SR-*)</option>`,
+    `<option value="general" ${filterVal === "general" ? "selected" : ""}>General Groups (GEN-*)</option>`,
+    `<option value="unassigned" ${filterVal === "unassigned" ? "selected" : ""}>Unassigned Only</option>`,
+  ];
+  const groupOpts = state.bookingGroups.map(
+    (g) => `<option value="${g.name}" ${filterVal === g.name ? "selected" : ""}>${g.name} (${g.count}/${g.max})</option>`
+  );
+  $("bookingGroupFilterSelect").innerHTML = baseOpts.concat(groupOpts).join("");
+
+  $("modalTitle").textContent = "🎫 IRCTC Booking Groups (Max 6 Passengers / Group)";
+  $("modalSubtitle").textContent = "Loading...";
+  $("modalCsvBtn").href = `/api/reports/booking-groups?group=${encodeURIComponent(filterVal)}&format=csv`;
+  $("modalTableHead").innerHTML = `
+    <tr>
+      <th>Group</th>
+      <th>#</th>
+      <th>Passenger Name</th>
+      <th>Age / Sex</th>
+      <th>DOB</th>
+      <th>Aadhaar Last 4</th>
+      <th>Mobile</th>
+      <th>Family</th>
+    </tr>
+  `;
+  $("modalTableBody").innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px">Loading booking groups...</td></tr>`;
+  modal.classList.remove("hidden");
+
+  try {
+    const res = await fetch(`/api/reports/booking-groups?group=${encodeURIComponent(filterVal)}`);
+    const data = await res.json();
+    const items = data.items || [];
+    $("modalSubtitle").textContent = `Showing ${data.count} passenger(s) • Senior: Male 60+ / Female 58+ • Max 6 per group`;
+    if (!items.length) {
+      $("modalTableBody").innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px">No passengers in this selection.</td></tr>`;
+      return;
+    }
+
+    let html = "";
+    let lastGroup = null;
+    let slotNum = 0;
+    for (const r of items) {
+      if (r.booking_group !== lastGroup) {
+        lastGroup = r.booking_group;
+        slotNum = 0;
+        const grpCount = items.filter((x) => x.booking_group === lastGroup).length;
+        const isSr = lastGroup.startsWith("SR-");
+        html += `
+          <tr style="background:${isSr ? "#fef3c7" : "#eef2ff"}">
+            <td colspan="8" style="font-weight:800;color:var(--indigo);padding:10px">
+              ${isSr ? "👴" : lastGroup === "UNASSIGNED" ? "⏳" : "👤"} ${escapeHtml(lastGroup)}
+              <span style="font-weight:600;font-size:0.8rem;margin-left:8px">(${grpCount}${lastGroup === "UNASSIGNED" ? "" : "/6"} passengers)</span>
+            </td>
+          </tr>
+        `;
+      }
+      slotNum += 1;
+      html += `
+        <tr>
+          <td><strong>${escapeHtml(r.booking_group)}</strong></td>
+          <td>${slotNum}</td>
+          <td><strong>${escapeHtml(r.guest_name)}</strong></td>
+          <td>${r.age !== "" ? `${r.age} ${r.gender ? r.gender[0].toUpperCase() : ""}` : escapeHtml(r.gender || "—")}</td>
+          <td>${escapeHtml(r.dob || "—")}</td>
+          <td>${r.aadhaar_last4 ? `XXXX-${escapeHtml(r.aadhaar_last4)}` : "—"}</td>
+          <td>${escapeHtml(r.mobile || "—")}</td>
+          <td>${escapeHtml(r.family_name)}</td>
+        </tr>
+      `;
+    }
+    $("modalTableBody").innerHTML = html;
+  } catch (err) {
+    showToast("Failed to load booking groups: " + err.message, "err");
+  }
+}
+
+$("btnBookingGroupsReport").addEventListener("click", () => {
+  $("bookingGroupFilterSelect").value = "all";
+  loadBookingGroupsReport();
+});
+$("bookingGroupFilterSelect").addEventListener("change", loadBookingGroupsReport);
+
+$("autoAssignGroupsBtn").addEventListener("click", async () => {
+  if (!confirm("Auto-assign all currently UNASSIGNED passengers into 6-person groups (Senior Male 60+ / Female 58+ into SR-*, others into GEN-*)?\n\nAlready assigned passengers will stay in their chosen groups.")) {
+    return;
+  }
+  try {
+    const res = await fetch("/api/booking-groups/auto-assign", { method: "POST" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Auto-assign failed");
+    showToast(`Assigned ${data.assigned_count} passengers (${data.senior_assigned} Senior, ${data.general_assigned} General)!`, "ok");
+    await loadDashboard();
+    await loadBookingGroupsReport();
+  } catch (err) {
+    showToast(err.message, "err");
   }
 });
 $("modalPrintBtn").addEventListener("click", () => window.print());
@@ -858,6 +1014,8 @@ $("trainFilterSelect").addEventListener("change", renderTrainReportRows);
 $("btnTrainReport").addEventListener("click", async () => {
   const modal = $("reportModal");
   $("modalPrint8A4Btn").classList.add("hidden");
+  $("bookingGroupFilterSelect").classList.add("hidden");
+  $("autoAssignGroupsBtn").classList.add("hidden");
   $("modalTitle").textContent = "🚆 Train Assigned Chart (Passenger • Train • Coach • Seat)";
   $("modalSubtitle").textContent = "Loading...";
   $("modalCsvBtn").href = "/api/reports/train?format=csv";

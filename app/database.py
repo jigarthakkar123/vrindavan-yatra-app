@@ -226,11 +226,15 @@ def init_db() -> None:
         if IS_POSTGRES:
             for col in return_cols:
                 conn.execute(f"ALTER TABLE train_tickets ADD COLUMN IF NOT EXISTS {col} TEXT DEFAULT ''")
+            conn.execute("ALTER TABLE guests ADD COLUMN IF NOT EXISTS booking_group TEXT DEFAULT ''")
         else:
             existing_cols = {r[1] for r in conn.execute("PRAGMA table_info(train_tickets)").fetchall()}
             for col in return_cols:
                 if col not in existing_cols:
                     conn.execute(f"ALTER TABLE train_tickets ADD COLUMN {col} TEXT DEFAULT ''")
+            guest_cols = {r[1] for r in conn.execute("PRAGMA table_info(guests)").fetchall()}
+            if "booking_group" not in guest_cols:
+                conn.execute("ALTER TABLE guests ADD COLUMN booking_group TEXT DEFAULT ''")
 
 
 def log_sync(action: str, status: str, details: str = "") -> None:
@@ -260,7 +264,9 @@ def upsert_sheet_data(parsed_families: List[Dict[str, Any]]) -> Dict[str, int]:
             SELECT g.*, f.family_name
             FROM guests g
             JOIN families f ON f.id = g.family_id
-            WHERE g.aadhaar_file_id IS NOT NULL OR g.aadhaar_status = 'received'
+            WHERE g.aadhaar_file_id IS NOT NULL
+               OR g.aadhaar_status = 'received'
+               OR (g.booking_group IS NOT NULL AND g.booking_group != '')
             """,
         ).fetchall()
 
@@ -324,6 +330,7 @@ def upsert_sheet_data(parsed_families: List[Dict[str, Any]]) -> Dict[str, int]:
                     saved = existing_uploads_by_idx.get((fam_key, m_idx))
 
                 if saved:
+                    has_aadhaar = saved.get("aadhaar_file_id") is not None or saved.get("aadhaar_status") == "received"
                     final_name = saved["name"] if member["is_placeholder"] and not saved["is_placeholder"] else m_name
                     if member["is_placeholder"] and saved.get("aadhaar_extracted_name"):
                         final_name = saved["aadhaar_extracted_name"]
@@ -333,8 +340,8 @@ def upsert_sheet_data(parsed_families: List[Dict[str, Any]]) -> Dict[str, int]:
                         INSERT INTO guests (
                             family_id, member_index, name, is_placeholder, mobile,
                             aadhaar_status, aadhaar_last4, aadhaar_extracted_name,
-                            aadhaar_dob, aadhaar_gender, aadhaar_file_id, uploaded_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            aadhaar_dob, aadhaar_gender, aadhaar_file_id, uploaded_at, booking_group
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             family_id,
@@ -342,13 +349,14 @@ def upsert_sheet_data(parsed_families: List[Dict[str, Any]]) -> Dict[str, int]:
                             final_name,
                             0 if saved.get("aadhaar_file_id") else (1 if member["is_placeholder"] else 0),
                             member["mobile"] or saved.get("mobile", ""),
-                            "received",
+                            "received" if has_aadhaar else "pending",
                             saved.get("aadhaar_last4", ""),
                             saved.get("aadhaar_extracted_name", ""),
                             saved.get("aadhaar_dob", ""),
                             saved.get("aadhaar_gender", ""),
                             saved.get("aadhaar_file_id"),
-                            saved.get("uploaded_at", now),
+                            saved.get("uploaded_at", now) if has_aadhaar else "",
+                            saved.get("booking_group", "") or "",
                         ),
                     )
                 else:
@@ -1242,3 +1250,45 @@ def update_family_travel_mode(family_id: int, coming_by: str) -> Dict[str, Any]:
             "sheet_row": fam["sheet_row"],
             "coming_by": clean_mode,
         }
+
+
+def assign_booking_group(guest_id: int, booking_group: str) -> Dict[str, Any]:
+    clean_group = (booking_group or "").strip().upper()
+    with get_conn() as conn:
+        guest = _exec(conn, "SELECT * FROM guests WHERE id = ?", (guest_id,)).fetchone()
+        if not guest:
+            raise ValueError(f"Guest {guest_id} not found")
+
+        if clean_group:
+            row = _exec(
+                conn,
+                "SELECT COUNT(*) AS cnt FROM guests WHERE booking_group = ? AND id != ?",
+                (clean_group, guest_id),
+            ).fetchone()
+            cnt = int(dict(row)["cnt"])
+            if cnt >= 6:
+                raise ValueError(
+                    f"Group '{clean_group}' is already FULL (6/6 passengers). Please select another group."
+                )
+
+        _exec(
+            conn,
+            "UPDATE guests SET booking_group = ? WHERE id = ?",
+            (clean_group, guest_id),
+        )
+        return {
+            "guest_id": guest_id,
+            "guest_name": guest["name"],
+            "booking_group": clean_group,
+        }
+
+
+def bulk_assign_booking_groups(assignments: List[Tuple[int, str]]) -> int:
+    with get_conn() as conn:
+        for gid, grp in assignments:
+            _exec(
+                conn,
+                "UPDATE guests SET booking_group = ? WHERE id = ?",
+                (grp.strip().upper(), gid),
+            )
+        return len(assignments)

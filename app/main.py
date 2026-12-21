@@ -1,5 +1,6 @@
 import csv
 import io
+import math
 import mimetypes
 import re
 import zipfile
@@ -27,6 +28,8 @@ from app.config import (
 )
 from app.database import (
     add_guest_to_family,
+    assign_booking_group,
+    bulk_assign_booking_groups,
     clear_guest_aadhaar,
     confirm_pending_file,
     create_new_family,
@@ -362,6 +365,48 @@ def sync_sheet():
 
 @app.get("/api/dashboard")
 def dashboard():
+    families = get_all_families_with_guests()
+    sr_count = 0
+    gen_count = 0
+    group_counts: Dict[str, int] = {}
+
+    for fam in families:
+        for m in fam["members"]:
+            age = _compute_age(m.get("aadhaar_dob", ""))
+            senior = _is_senior(age, m.get("aadhaar_gender", ""))
+            m["age"] = age
+            m["is_senior"] = senior
+            if senior:
+                sr_count += 1
+            else:
+                gen_count += 1
+            bg = (m.get("booking_group") or "").strip().upper()
+            if bg:
+                group_counts[bg] = group_counts.get(bg, 0) + 1
+
+    # Compute available SR-1..N and GEN-1..M slots (at least enough for total people, plus any existing)
+    sr_slots = max(1, math.ceil(sr_count / 6))
+    gen_slots = max(1, math.ceil(gen_count / 6))
+    for bg in group_counts:
+        if bg.startswith("SR-"):
+            try:
+                sr_slots = max(sr_slots, int(bg.split("-")[1]))
+            except (IndexError, ValueError):
+                pass
+        elif bg.startswith("GEN-"):
+            try:
+                gen_slots = max(gen_slots, int(bg.split("-")[1]))
+            except (IndexError, ValueError):
+                pass
+
+    booking_groups = []
+    for i in range(1, sr_slots + 1):
+        name = f"SR-{i}"
+        booking_groups.append({"name": name, "kind": "senior", "count": group_counts.get(name, 0), "max": 6})
+    for i in range(1, gen_slots + 1):
+        name = f"GEN-{i}"
+        booking_groups.append({"name": name, "kind": "general", "count": group_counts.get(name, 0), "max": 6})
+
     return {
         "event_title": EVENT_TITLE,
         "event_date": EVENT_DATE,
@@ -369,7 +414,8 @@ def dashboard():
         "write_enabled": is_write_enabled(),
         "ocr_enabled": bool(GEMINI_API_KEY),
         "stats": get_stats(),
-        "families": get_all_families_with_guests(),
+        "families": families,
+        "booking_groups": booking_groups,
     }
 
 
@@ -691,15 +737,171 @@ def _compute_age(dob_str: str, ref_date: date = date(2027, 3, 8)) -> Optional[in
     return None
 
 
+def _is_senior(age: Optional[int], gender: str) -> bool:
+    if age is None:
+        return False
+    g = (gender or "").strip().lower()
+    if g.startswith("f"):
+        return age >= 58
+    return age >= 60
+
+
+class BookingGroupRequest(BaseModel):
+    booking_group: str = ""
+
+
+@app.put("/api/guests/{guest_id}/booking-group")
+def api_assign_booking_group(guest_id: int, req: BookingGroupRequest):
+    try:
+        res = assign_booking_group(guest_id, req.booking_group)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True, **res}
+
+
+@app.post("/api/booking-groups/auto-assign")
+def api_auto_assign_booking_groups():
+    families = get_all_families_with_guests()
+    group_counts: Dict[str, int] = {}
+    unassigned_sr = []
+    unassigned_gen = []
+
+    for fam in families:
+        for m in fam["members"]:
+            bg = (m.get("booking_group") or "").strip().upper()
+            if bg:
+                group_counts[bg] = group_counts.get(bg, 0) + 1
+            else:
+                age = _compute_age(m.get("aadhaar_dob", ""))
+                if _is_senior(age, m.get("aadhaar_gender", "")):
+                    unassigned_sr.append(m["id"])
+                else:
+                    unassigned_gen.append(m["id"])
+
+    assignments = []
+
+    def _pack(guest_ids, prefix: str):
+        idx = 1
+        for gid in guest_ids:
+            while group_counts.get(f"{prefix}-{idx}", 0) >= 6:
+                idx += 1
+            grp = f"{prefix}-{idx}"
+            assignments.append((gid, grp))
+            group_counts[grp] = group_counts.get(grp, 0) + 1
+
+    _pack(unassigned_sr, "SR")
+    _pack(unassigned_gen, "GEN")
+
+    count = bulk_assign_booking_groups(assignments)
+    return {"ok": True, "assigned_count": count, "senior_assigned": len(unassigned_sr), "general_assigned": len(unassigned_gen)}
+
+
+@app.get("/api/reports/booking-groups")
+def get_booking_groups_report(group: str = Query("all"), format: str = Query("json")):
+    families = get_all_families_with_guests()
+    rows = []
+    for fam in families:
+        fam_mob = (fam.get("mobiles") or [""])[0]
+        for m in fam["members"]:
+            age = _compute_age(m.get("aadhaar_dob", ""))
+            senior = _is_senior(age, m.get("aadhaar_gender", ""))
+            bg = (m.get("booking_group") or "").strip().upper()
+            if group == "senior" and not bg.startswith("SR-"):
+                continue
+            elif group == "general" and not bg.startswith("GEN-"):
+                continue
+            elif group == "unassigned" and bg:
+                continue
+            elif group not in ("all", "senior", "general", "unassigned") and bg != group.upper():
+                continue
+
+            tt = m.get("train_ticket") or {}
+            rows.append(
+                {
+                    "booking_group": bg or "UNASSIGNED",
+                    "group_type": "Senior Citizen (60M/58F)" if bg.startswith("SR-") or (not bg and senior) else "General",
+                    "is_senior": senior,
+                    "guest_id": m["id"],
+                    "guest_name": m.get("aadhaar_extracted_name") or m["name"],
+                    "age": age if age is not None else "",
+                    "dob": m.get("aadhaar_dob", ""),
+                    "gender": m.get("aadhaar_gender", ""),
+                    "aadhaar_last4": m.get("aadhaar_last4", ""),
+                    "mobile": m.get("mobile") or fam_mob,
+                    "family_name": fam.get("family_name", ""),
+                    "berth_info": f"{tt.get('coach_number', '')}/{tt.get('seat_number', '')} ({tt.get('berth_type', '')})".strip("/ ()")
+                    if tt
+                    else "",
+                }
+            )
+
+    def _sort_key(r):
+        bg = r["booking_group"]
+        if bg.startswith("SR-"):
+            try:
+                return (0, int(bg.split("-")[1]), r["guest_name"])
+            except ValueError:
+                return (0, 999, r["guest_name"])
+        if bg.startswith("GEN-"):
+            try:
+                return (1, int(bg.split("-")[1]), r["guest_name"])
+            except ValueError:
+                return (1, 999, r["guest_name"])
+        return (2, 999, r["guest_name"])
+
+    rows.sort(key=_sort_key)
+
+    if format == "csv":
+        out = io.StringIO()
+        writer = csv.writer(out)
+        writer.writerow(
+            [
+                "Booking Group",
+                "Category",
+                "Passenger Name",
+                "Age",
+                "DOB",
+                "Gender",
+                "Aadhaar Last 4",
+                "Mobile",
+                "Family Name",
+                "Coach / Seat / Berth",
+            ]
+        )
+        for r in rows:
+            writer.writerow(
+                [
+                    r["booking_group"],
+                    r["group_type"],
+                    r["guest_name"],
+                    r["age"],
+                    r["dob"],
+                    r["gender"],
+                    r["aadhaar_last4"],
+                    r["mobile"],
+                    r["family_name"],
+                    r["berth_info"],
+                ]
+            )
+        out.seek(0)
+        return Response(
+            content=out.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="vrindavan_booking_groups_6per.csv"'},
+        )
+
+    return {"count": len(rows), "items": rows}
+
+
 @app.get("/api/reports/seniors")
-def get_seniors_report(min_age: int = Query(60, ge=1, le=120), format: str = Query("json")):
+def get_seniors_report(format: str = Query("json")):
     families = get_all_families_with_guests()
     seniors = []
     for fam in families:
         fam_mob = (fam.get("mobiles") or [""])[0]
         for m in fam.get("members", []):
             age = _compute_age(m.get("aadhaar_dob", ""))
-            if age is not None and age >= min_age:
+            if _is_senior(age, m.get("aadhaar_gender", "")):
                 tt = m.get("train_ticket") or {}
                 seniors.append(
                     {
@@ -757,7 +959,7 @@ def get_seniors_report(min_age: int = Query(60, ge=1, le=120), format: str = Que
             headers={"Content-Disposition": 'attachment; filename="vrindavan_senior_citizens.csv"'},
         )
 
-    return {"min_age": min_age, "count": len(seniors), "items": seniors}
+    return {"criteria": "Male 60+ / Female 58+", "count": len(seniors), "items": seniors}
 
 
 def _build_report_rows(kind: str):

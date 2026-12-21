@@ -138,8 +138,11 @@
         <button id="btnTrainReport" class="btn btn-secondary">
           🚆 Train Assigned Chart
         </button>
+        <button id="btnBookingGroupsReport" class="btn btn-primary">
+          🎫 Booking Groups (6/Grp)
+        </button>
         <button id="btnSeniorsReport" class="btn btn-ghost">
-          👴 Senior Citizens (60+)
+          👴 Senior Citizens (60M/58F)
         </button>
         <button id="btnMasterReport" class="btn btn-ghost">
           📋 Full Master List
@@ -183,6 +186,13 @@
             <option value="assigned">Train Assigned Only</option>
             <option value="unassigned">Train Not Assigned Yet</option>
           </select>
+          <select id="bookingGroupFilterSelect" class="search-input hidden" style="padding:7px 10px;font-size:0.82rem;width:auto">
+            <option value="all">All Booking Groups</option>
+            <option value="senior">Senior Groups (SR-*)</option>
+            <option value="general">General Groups (GEN-*)</option>
+            <option value="unassigned">Unassigned Only</option>
+          </select>
+          <button id="autoAssignGroupsBtn" class="btn btn-secondary hidden">✨ Auto-Assign (6/Grp)</button>
           <a id="modalPrint8A4Btn" href="/api/aadhaar/print-sheet.pdf" target="_blank" rel="noopener" class="btn btn-primary hidden">🪪 Print 8/Page A4 Cards</a>
           <button id="modalPrintBtn" class="btn btn-primary">🖨 Print / PDF</button>
           <a id="modalCsvBtn" href="#" class="btn btn-secondary">⬇ Export CSV</a>
