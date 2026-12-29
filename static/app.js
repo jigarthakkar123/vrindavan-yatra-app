@@ -651,6 +651,7 @@ async function openReport(kind) {
   $("trainFilterSelect").classList.add("hidden");
   $("bookingGroupFilterSelect").classList.add("hidden");
   $("autoAssignGroupsBtn").classList.add("hidden");
+  $("resetGroupsBtn").classList.add("hidden");
   $("modalPrint8A4Btn").classList.toggle("hidden", kind !== "received");
   const titles = {
     received: "✅ Registered Guests — Aadhaar Received (આવી ગયા છે)",
@@ -724,6 +725,7 @@ $("btnSeniorsReport").addEventListener("click", async () => {
   $("trainFilterSelect").classList.add("hidden");
   $("bookingGroupFilterSelect").classList.add("hidden");
   $("autoAssignGroupsBtn").classList.add("hidden");
+  $("resetGroupsBtn").classList.add("hidden");
   $("modalPrint8A4Btn").classList.add("hidden");
   $("modalTitle").textContent = "👴 Senior Citizens Report (Male 60+ / Female 58+ on 8 Mar 2027)";
   $("modalSubtitle").textContent = "Loading...";
@@ -780,6 +782,7 @@ async function loadBookingGroupsReport() {
   $("modalPrint8A4Btn").classList.add("hidden");
   $("bookingGroupFilterSelect").classList.remove("hidden");
   $("autoAssignGroupsBtn").classList.remove("hidden");
+  $("resetGroupsBtn").classList.remove("hidden");
 
   // Rebuild filter options with all EARLY-*, SR-* and GEN-* groups
   const baseOpts = [
@@ -807,7 +810,7 @@ async function loadBookingGroupsReport() {
       <th>Passenger Name</th>
       <th>Age</th>
       <th>Gender</th>
-      <th>Mobile (3 SR / 1 GEN)</th>
+      <th>Mobile (1 / Group)</th>
     </tr>
   `;
   $("modalTableBody").innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px">Loading booking groups...</td></tr>`;
@@ -818,7 +821,7 @@ async function loadBookingGroupsReport() {
     const data = await res.json();
     const items = data.items || [];
     const groupMobiles = data.group_mobiles || {};
-    $("modalSubtitle").textContent = `Total ${data.count} passenger(s) • Senior (60M/58F): 3 Mobiles • General: 1 Mobile • Print ALL in one sheet`;
+    $("modalSubtitle").textContent = `Total ${data.count} passenger(s) • 1 Mobile per 6-person group (for OTP/cancellation) • Print ALL in one sheet`;
     if (!items.length) {
       $("modalTableBody").innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px">No passengers in this selection.</td></tr>`;
       return;
@@ -882,6 +885,21 @@ $("autoAssignGroupsBtn").addEventListener("click", async () => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Auto-assign failed");
     showToast(`Assigned ${data.assigned_count} passengers (${data.senior_assigned} Senior, ${data.general_assigned} General)!`, "ok");
+    await loadDashboard();
+    await loadBookingGroupsReport();
+  } catch (err) {
+    showToast(err.message, "err");
+  }
+});
+
+$("resetGroupsBtn").addEventListener("click", async () => {
+  if (!confirm("Clear ALL assigned booking groups so everyone becomes Unassigned?")) {
+    return;
+  }
+  try {
+    const res = await fetch("/api/booking-groups/reset", { method: "POST" });
+    if (!res.ok) throw new Error("Failed to reset groups");
+    showToast("All booking groups reset to Unassigned!", "ok");
     await loadDashboard();
     await loadBookingGroupsReport();
   } catch (err) {
@@ -1024,6 +1042,7 @@ $("btnTrainReport").addEventListener("click", async () => {
   $("modalPrint8A4Btn").classList.add("hidden");
   $("bookingGroupFilterSelect").classList.add("hidden");
   $("autoAssignGroupsBtn").classList.add("hidden");
+  $("resetGroupsBtn").classList.add("hidden");
   $("modalTitle").textContent = "🚆 Train Assigned Chart (Passenger • Train • Coach • Seat)";
   $("modalSubtitle").textContent = "Loading...";
   $("modalCsvBtn").href = "/api/reports/train?format=csv";

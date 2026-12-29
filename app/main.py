@@ -805,6 +805,14 @@ def api_auto_assign_booking_groups():
     return {"ok": True, "assigned_count": count, "senior_assigned": len(unassigned_sr), "general_assigned": len(unassigned_gen)}
 
 
+@app.post("/api/booking-groups/reset")
+def api_reset_booking_groups():
+    from app.database import get_conn, _exec
+    with get_conn() as conn:
+        _exec(conn, "UPDATE guests SET booking_group = '' WHERE booking_group != ''")
+    return {"ok": True}
+
+
 @app.get("/api/reports/booking-groups")
 def get_booking_groups_report(group: str = Query("all"), format: str = Query("json")):
     families = get_all_families_with_guests()
@@ -881,7 +889,7 @@ def get_booking_groups_report(group: str = Query("all"), format: str = Query("js
                 m["booking_mobile"] = m["mobile"]
             continue
 
-        max_mobs = 3 if (bg.startswith("SR-") or bg.startswith("EARLY-")) else 1
+        max_mobs = 1
         seen_mobs: List[str] = []
         for m in members:
             mob = (m.get("mobile") or "").strip()
