@@ -661,6 +661,7 @@ async function openReport(kind) {
   $("modalTitle").textContent = titles[kind] || "Report";
   $("modalSubtitle").textContent = "Loading...";
   $("modalCsvBtn").href = `/api/reports/${kind}?format=csv`;
+  $("modalCsvBtn").textContent = "⬇ Export CSV";
   $("modalTableHead").innerHTML = `
     <tr>
       <th>#</th>
@@ -730,6 +731,7 @@ $("btnSeniorsReport").addEventListener("click", async () => {
   $("modalTitle").textContent = "👴 Senior Citizens Report (Male 60+ / Female 58+ on 8 Mar 2027)";
   $("modalSubtitle").textContent = "Loading...";
   $("modalCsvBtn").href = "/api/reports/seniors?format=csv";
+  $("modalCsvBtn").textContent = "⬇ Export CSV";
   $("modalTableHead").innerHTML = `
     <tr>
       <th>#</th>
@@ -802,7 +804,8 @@ async function loadBookingGroupsReport() {
       ? "🚀 Early Going Passengers Report (Separate Departure)"
       : "🎫 Ticket Booking Master Sheet (6 Passengers / Group)";
   $("modalSubtitle").textContent = "Loading...";
-  $("modalCsvBtn").href = `/api/reports/booking-groups?group=${encodeURIComponent(filterVal)}&format=csv`;
+  $("modalCsvBtn").href = `/api/reports/booking-groups?group=${encodeURIComponent(filterVal)}&format=xlsx`;
+  $("modalCsvBtn").textContent = "📊 Export Excel (.xlsx)";
   $("modalTableHead").innerHTML = `
     <tr>
       <th>Group</th>
@@ -1046,6 +1049,7 @@ $("btnTrainReport").addEventListener("click", async () => {
   $("modalTitle").textContent = "🚆 Train Assigned Chart (Passenger • Train • Coach • Seat)";
   $("modalSubtitle").textContent = "Loading...";
   $("modalCsvBtn").href = "/api/reports/train?format=csv";
+  $("modalCsvBtn").textContent = "⬇ Export CSV";
   $("trainFilterSelect").classList.remove("hidden");
   $("trainFilterSelect").value = "all";
   $("modalTableHead").innerHTML = `

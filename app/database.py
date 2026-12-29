@@ -227,6 +227,7 @@ def init_db() -> None:
             for col in return_cols:
                 conn.execute(f"ALTER TABLE train_tickets ADD COLUMN IF NOT EXISTS {col} TEXT DEFAULT ''")
             conn.execute("ALTER TABLE guests ADD COLUMN IF NOT EXISTS booking_group TEXT DEFAULT ''")
+            conn.execute("ALTER TABLE guests ADD COLUMN IF NOT EXISTS booking_group_at TEXT DEFAULT ''")
         else:
             existing_cols = {r[1] for r in conn.execute("PRAGMA table_info(train_tickets)").fetchall()}
             for col in return_cols:
@@ -235,6 +236,8 @@ def init_db() -> None:
             guest_cols = {r[1] for r in conn.execute("PRAGMA table_info(guests)").fetchall()}
             if "booking_group" not in guest_cols:
                 conn.execute("ALTER TABLE guests ADD COLUMN booking_group TEXT DEFAULT ''")
+            if "booking_group_at" not in guest_cols:
+                conn.execute("ALTER TABLE guests ADD COLUMN booking_group_at TEXT DEFAULT ''")
 
 
 def log_sync(action: str, status: str, details: str = "") -> None:
@@ -1254,6 +1257,7 @@ def update_family_travel_mode(family_id: int, coming_by: str) -> Dict[str, Any]:
 
 def assign_booking_group(guest_id: int, booking_group: str) -> Dict[str, Any]:
     clean_group = (booking_group or "").strip().upper()
+    now = _now_iso() if clean_group else ""
     with get_conn() as conn:
         guest = _exec(conn, "SELECT * FROM guests WHERE id = ?", (guest_id,)).fetchone()
         if not guest:
@@ -1273,8 +1277,8 @@ def assign_booking_group(guest_id: int, booking_group: str) -> Dict[str, Any]:
 
         _exec(
             conn,
-            "UPDATE guests SET booking_group = ? WHERE id = ?",
-            (clean_group, guest_id),
+            "UPDATE guests SET booking_group = ?, booking_group_at = ? WHERE id = ?",
+            (clean_group, now, guest_id),
         )
         return {
             "guest_id": guest_id,

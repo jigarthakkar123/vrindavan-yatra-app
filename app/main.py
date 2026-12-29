@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app.aadhaar_ocr import extract_aadhaar_details, match_guest
+from app.excel_export import build_booking_groups_xlsx
 from app.pdf_sheet import build_aadhaar_8_per_a4_pdf
 from app.config import (
     BASE_DIR,
@@ -848,6 +849,7 @@ def get_booking_groups_report(group: str = Query("all"), format: str = Query("js
                     "aadhaar_last4": m.get("aadhaar_last4", ""),
                     "mobile": m.get("mobile") or fam_mob,
                     "family_name": fam.get("family_name", ""),
+                    "booking_group_at": m.get("booking_group_at") or "",
                     "berth_info": f"{tt.get('coach_number', '')}/{tt.get('seat_number', '')} ({tt.get('berth_type', '')})".strip("/ ()")
                     if tt
                     else "",
@@ -856,22 +858,23 @@ def get_booking_groups_report(group: str = Query("all"), format: str = Query("js
 
     def _sort_key(r):
         bg = r["booking_group"]
+        ts = r.get("booking_group_at") or "9999"
         if bg.startswith("SR-"):
             try:
-                return (0, int(bg.split("-")[1]), r["guest_name"])
+                return (0, int(bg.split("-")[1]), ts, r["guest_name"])
             except ValueError:
-                return (0, 999, r["guest_name"])
+                return (0, 999, ts, r["guest_name"])
         if bg.startswith("GEN-"):
             try:
-                return (1, int(bg.split("-")[1]), r["guest_name"])
+                return (1, int(bg.split("-")[1]), ts, r["guest_name"])
             except ValueError:
-                return (1, 999, r["guest_name"])
+                return (1, 999, ts, r["guest_name"])
         if bg.startswith("EARLY-"):
             try:
-                return (2, int(bg.split("-")[1]), r["guest_name"])
+                return (2, int(bg.split("-")[1]), ts, r["guest_name"])
             except ValueError:
-                return (2, 999, r["guest_name"])
-        return (3, 999, r["guest_name"])
+                return (2, 999, ts, r["guest_name"])
+        return (3, 999, ts, r["guest_name"])
 
     rows.sort(key=_sort_key)
 
@@ -911,6 +914,14 @@ def get_booking_groups_report(group: str = Query("all"), format: str = Query("js
         # Fallback if unique mobiles weren't matched on rows
         if not assigned_mobs and seen_mobs:
             members[0]["booking_mobile"] = seen_mobs[0]
+
+    if format == "xlsx":
+        xlsx_bytes = build_booking_groups_xlsx(rows, group_mobiles_map)
+        return Response(
+            content=xlsx_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="Vrindavan_Ticket_Booking_Agent_Sheet.xlsx"'},
+        )
 
     if format == "csv":
         out = io.StringIO()
