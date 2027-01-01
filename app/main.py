@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app.aadhaar_ocr import extract_aadhaar_details, match_guest
-from app.excel_export import build_booking_groups_xlsx
+from app.excel_export import build_booking_groups_xlsx, build_sheet_sequence_xlsx
 from app.pdf_sheet import build_aadhaar_8_per_a4_pdf
 from app.config import (
     BASE_DIR,
@@ -1046,6 +1046,19 @@ def get_report(kind: str, format: str = Query("json")):
         raise HTTPException(status_code=400, detail="Report kind must be 'received', 'pending', or 'all'")
 
     items = _build_report_rows(kind)
+
+    for g in items:
+        age = _compute_age(g.get("aadhaar_dob", ""))
+        g["age"] = age if age is not None else ""
+        g["display_mobile"] = g["mobile"] or (g["family_mobiles"][0] if g.get("family_mobiles") else "")
+
+    if format == "xlsx":
+        xlsx_bytes = build_sheet_sequence_xlsx(items)
+        return Response(
+            content=xlsx_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="Vrindavan_Yatra_{kind}_List.xlsx"'},
+        )
 
     if format == "csv":
         out = io.StringIO()

@@ -175,7 +175,7 @@ function renderFamilies() {
                 return `
                   <div class="member-row">
                     <div class="member-info">
-                      <strong>${escapeHtml(m.name)}</strong>
+                      <strong>${escapeHtml(m.aadhaar_extracted_name || m.name)}</strong>
                       <span>${mob ? "📞 " + escapeHtml(mob) : "No mobile"}${m.aadhaar_last4 ? " • XXXX-" + escapeHtml(m.aadhaar_last4) : ""}</span>
                       ${ageTag}
                       ${trainBadge}
@@ -660,8 +660,11 @@ async function openReport(kind) {
   };
   $("modalTitle").textContent = titles[kind] || "Report";
   $("modalSubtitle").textContent = "Loading...";
-  $("modalCsvBtn").href = `/api/reports/${kind}?format=csv`;
-  $("modalCsvBtn").textContent = "⬇ Export CSV";
+  $("modalCsvBtn").href =
+    kind === "received"
+      ? `/api/reports/received?format=xlsx`
+      : `/api/reports/${kind}?format=csv`;
+  $("modalCsvBtn").textContent = kind === "received" ? "📊 Export Excel (.xlsx)" : "⬇ Export CSV";
   $("modalTableHead").innerHTML = `
     <tr>
       <th>#</th>

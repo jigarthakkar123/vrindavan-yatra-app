@@ -135,3 +135,67 @@ def build_booking_groups_xlsx(
     wb.save(buf)
     buf.seek(0)
     return buf.getvalue()
+
+
+def build_sheet_sequence_xlsx(items: List[Dict[str, Any]]) -> bytes:
+    """
+    Exports guests in exact Google Sheet sequence:
+    Sr. No. | Sheet No. | Family Name | Full Name (As Per Aadhaar) | Age | Gender | Mobile Number
+    """
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Final Booking List"
+
+    thin = Side(border_style="thin", color="CCCCCC")
+    border_all = Border(left=thin, right=thin, top=thin, bottom=thin)
+    hdr_fill = PatternFill("solid", fgColor="233056")
+    hdr_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    title_font = Font(name="Calibri", size=13, bold=True, color="1E293B")
+    bold_font = Font(name="Calibri", size=10, bold=True)
+    cell_font = Font(name="Calibri", size=10)
+    alt_fill = PatternFill("solid", fgColor="F8FAFC")
+    white_fill = PatternFill("solid", fgColor="FFFFFF")
+
+    ws.merge_cells("A1:G1")
+    ws["A1"] = f"Jay Swaminarayan — Vrindavan Yatra (8th March 2027) | Final Aadhaar List ({len(items)} Passengers)"
+    ws["A1"].font = title_font
+
+    headers = ["Sr. No.", "Sheet No.", "Family Name", "Full Name (As Per Aadhaar)", "Age", "Gender", "Mobile Number"]
+    for c_i, h in enumerate(headers, 1):
+        cell = ws.cell(row=3, column=c_i, value=h)
+        cell.font = hdr_font
+        cell.fill = hdr_fill
+        cell.border = border_all
+        cell.alignment = Alignment(horizontal="center" if c_i in (1, 2, 5, 6) else "left", vertical="center")
+
+    fam_toggle = False
+    last_fam = None
+    for idx, r in enumerate(items, 1):
+        fam_name = (r.get("family_name") or "").strip().upper()
+        if fam_name != last_fam:
+            last_fam = fam_name
+            fam_toggle = not fam_toggle
+        row_fill = alt_fill if fam_toggle else white_fill
+        vals = [
+            idx,
+            r.get("group_no") or str(r.get("sheet_row", "")),
+            fam_name,
+            (r.get("aadhaar_extracted_name") or r.get("name") or "").strip().upper(),
+            r.get("age", ""),
+            (r.get("aadhaar_gender") or "").strip().title(),
+            r.get("display_mobile") or "",
+        ]
+        for c_i, v in enumerate(vals, 1):
+            cell = ws.cell(row=3 + idx, column=c_i, value=v)
+            cell.font = bold_font if c_i == 4 else cell_font
+            cell.fill = row_fill
+            cell.border = border_all
+            cell.alignment = Alignment(horizontal="center" if c_i in (1, 2, 5, 6) else "left", vertical="center")
+
+    for col, w in zip("ABCDEFG", [8, 10, 32, 34, 7, 10, 16]):
+        ws.column_dimensions[col].width = w
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return buf.getvalue()
